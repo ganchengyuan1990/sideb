@@ -1,7 +1,7 @@
 {
   "name": "sideb",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "SideB — The hidden side of your playlist. AI Music Persona Record Store.",
   "scripts": {

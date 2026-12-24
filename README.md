@@ -71,6 +71,7 @@ npm run deploy
 - `assets.directory` serves `./dist/`
 - `assets.run_worker_first` sends `/api/*` to the Worker
 - `POST /api/press` calls OpenAI, caches by normalized songs + tone, and rate-limits per IP
+- `previews` declares a separate rate-limit namespace so Workers Builds can publish branch Previews without sharing production counters
 
 ## API
 
@@ -89,4 +90,4 @@ npm run deploy
 
 `tone` is `roast` or `poetic`.
 
-The Worker returns persona titles in English and Chinese, a fictional album, pressing number, genre tags, accent color, bilingual reviews, and three hidden gems with Spotify and YouTube search URLs.
+The Worker returns persona titles in English and Chinese, fictional album titles in English and Chinese (`album_title`, `album_title_zh`), pressing number, bilingual genre tags, accent color, bilingual reviews, and three hidden gems with Spotify and YouTube search URLs. Older shelf records without `album_title_zh` still display using `album_title`.

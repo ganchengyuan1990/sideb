@@ -32,5 +32,17 @@
   ],
   "secrets": {
     "required": ["OPENAI_API_KEY"]
+  },
+  "previews": {
+    "ratelimits": [
+      {
+        "name": "PRESS_LIMITER",
+        "namespace_id": "2402",
+        "simple": {
+          "limit": 8,
+          "period": 60
+        }
+      }
+    ]
   }
 }

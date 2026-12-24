@@ -16,8 +16,10 @@ const PRESS_SCHEMA = {
     "persona_title",
     "persona_title_zh",
     "album_title",
+    "album_title_zh",
     "pressing_no",
     "genre_tags",
+    "genre_tags_zh",
     "accent_color",
     "review_en",
     "review_zh",
@@ -27,9 +29,18 @@ const PRESS_SCHEMA = {
     persona_title: { type: "string" },
     persona_title_zh: { type: "string" },
     album_title: { type: "string" },
+    album_title_zh: { type: "string" },
     pressing_no: { type: "string" },
     genre_tags: {
       type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { type: "string" },
+    },
+    genre_tags_zh: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
       items: { type: "string" },
     },
     accent_color: {
@@ -40,6 +51,8 @@ const PRESS_SCHEMA = {
     review_zh: { type: "string" },
     hidden_gems: {
       type: "array",
+      minItems: 3,
+      maxItems: 3,
       items: {
         type: "object",
         additionalProperties: false,
@@ -66,8 +79,10 @@ interface ModelPress {
   persona_title: string;
   persona_title_zh: string;
   album_title: string;
+  album_title_zh?: string;
   pressing_no: string;
   genre_tags: string[];
+  genre_tags_zh?: string[];
   accent_color: string;
   review_en: string;
   review_zh: string;
@@ -111,12 +126,18 @@ function sanitizeGem(gem: ModelGem): HiddenGem | null {
   };
 }
 
-export function sanitizePressResult(raw: ModelPress, seed: string): PressResult {
-  const tags = (raw.genre_tags ?? [])
-    .map((tag) => clip(String(tag), 24))
+function clipTags(tags: string[] | undefined, fallback: string[], max: number): string[] {
+  const next = (tags ?? [])
+    .map((tag) => clip(String(tag), max))
     .filter(Boolean)
     .slice(0, 3);
-  while (tags.length < 3) tags.push("late-night");
+  while (next.length < 3) next.push(fallback[next.length] ?? fallback[0] ?? "late-night");
+  return next;
+}
+
+export function sanitizePressResult(raw: ModelPress, seed: string): PressResult {
+  const tags = clipTags(raw.genre_tags, ["late-night", "city-pop", "analog"], 24);
+  const tagsZh = clipTags(raw.genre_tags_zh, tags, 16);
 
   const gems = (raw.hidden_gems ?? [])
     .map(sanitizeGem)
@@ -137,12 +158,17 @@ export function sanitizePressResult(raw: ModelPress, seed: string): PressResult 
     ? raw.pressing_no.trim()
     : pressingFromHash(seed);
 
+  const albumTitle = clip(raw.album_title || "After Hours Pressing", 64);
+  const albumTitleZh = clip(raw.album_title_zh || albumTitle, 32);
+
   return {
     persona_title: clip(raw.persona_title || "Late-Night Archivist", 48),
     persona_title_zh: clip(raw.persona_title_zh || "深夜档案员", 24),
-    album_title: clip(raw.album_title || "After Hours Pressing", 64),
+    album_title: albumTitle,
+    album_title_zh: albumTitleZh,
     pressing_no: pressing,
     genre_tags: tags,
+    genre_tags_zh: tagsZh,
     accent_color: isAccent(raw.accent_color) ? raw.accent_color : "#C86D2D",
     review_en: reviewEn,
     review_zh: reviewZh,
@@ -150,11 +176,30 @@ export function sanitizePressResult(raw: ModelPress, seed: string): PressResult 
   };
 }
 
+export function normalizeCachedPress(raw: PressResult): PressResult {
+  return {
+    ...raw,
+    album_title_zh: raw.album_title_zh?.trim() || raw.album_title,
+    genre_tags_zh:
+      raw.genre_tags_zh && raw.genre_tags_zh.length > 0 ? raw.genre_tags_zh : raw.genre_tags,
+  };
+}
+
 function systemPrompt(tone: PressRequest["tone"]): string {
   const toneGuide =
     tone === "roast"
-      ? "Tone: ROAST. Write a witty, sharp music-nerd roast. Tease the listener's taste with specific, affectionate jabs. Never cruel, never generic horoscope fluff."
-      : "Tone: POETIC. Write warm late-night Tokyo jazz-kissa liner notes. Intimate, cinematic, analog, like a clerk sliding a sleeve across walnut.";
+      ? [
+          "Tone: ROAST.",
+          "Write a witty, sharp music-nerd roast aimed at THESE exact three songs.",
+          "Name the actual tracks or artists and jab the specific clichés, emotional loops, production tropes, or crate-digger tells in them.",
+          "Be affectionate, never cruel. No horoscope fluff, no generic 'you have great taste', no mismatched cultural metaphors (do not drag in Route 66, diners, or random Americana unless a song is actually about that).",
+        ].join(" ")
+      : [
+          "Tone: POETIC.",
+          "Write evocative late-night Tokyo jazz-kissa liner notes specific to the sonic mood of THESE three songs:",
+          "tempo, instrumentation, vocal grain, era, city-night atmosphere.",
+          "Intimate, cinematic, analog — a clerk sliding a sleeve across walnut. No generic mood-board sentences that could fit any playlist.",
+        ].join(" ");
 
   return [
     "You are the night clerk at SideB, a fictional Tokyo jazz kissa record counter.",
@@ -163,14 +208,18 @@ function systemPrompt(tone: PressRequest["tone"]): string {
     "Rules:",
     "- persona_title: 2–4 English words, editorial, not a celebrity name.",
     "- persona_title_zh: concise Chinese persona title.",
-    "- album_title: a fictional album title that feels pressed, not a real famous album.",
+    "- album_title: a fictional English album title that feels pressed, not a real famous album.",
+    "- album_title_zh: a natural Chinese rendering of that fictional album title (not pinyin, not a mix of leftover English unless a proper noun).",
     "- pressing_no: a 4-digit catalog number as a string.",
-    "- genre_tags: exactly 3 short tags.",
+    "- genre_tags: exactly 3 short English tags.",
+    "- genre_tags_zh: exactly 3 short Chinese tags matching genre_tags in order.",
     "- accent_color: one of #C86D2D, #2E6F5E, #D9A441, #8E3B46.",
     "- review_en: 40–65 words.",
     "- review_zh: 60–95 Chinese characters.",
-    "- hidden_gems: exactly 3 REAL, lesser-known songs that genuinely match the taste implied by the 3 inputs. Do not recommend the input songs. Prefer deep cuts, B-sides, or cult records. Each gem needs a real title and artist, plus why_en (one sentence) and why_zh (short Chinese reason).",
-    "- Never invent fake song titles. If unsure, choose a real obscure track you know exists.",
+    "- hidden_gems: exactly 3 REAL songs. Each title MUST be accurately attributed to the artist who actually recorded it. Never invent a title, never swap artists, never credit a cover or a different singer.",
+    "- Hidden gems must be genuinely deeper cuts, B-sides, album tracks, or cult records that fit the vibe of the 3 inputs. Do NOT recommend the input songs. Do NOT recommend the artist's top-3 most famous mainstream hits.",
+    "- If you are not certain a track exists with that exact title and artist, pick a different real track you know exists.",
+    "- Each gem needs why_en (one sentence tied to the inputs) and why_zh (short Chinese reason).",
   ].join("\n");
 }
 
