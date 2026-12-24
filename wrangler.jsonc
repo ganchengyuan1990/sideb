@@ -28,6 +28,14 @@
         "limit": 8,
         "period": 60
       }
+    },
+    {
+      "name": "PREVIEW_LIMITER",
+      "namespace_id": "2403",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "secrets": {
@@ -40,6 +48,14 @@
         "namespace_id": "2402",
         "simple": {
           "limit": 8,
+          "period": 60
+        }
+      },
+      {
+        "name": "PREVIEW_LIMITER",
+        "namespace_id": "2404",
+        "simple": {
+          "limit": 30,
           "period": 60
         }
       }

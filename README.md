@@ -3,7 +3,7 @@
 **The hidden side of your playlist.**  
 SideB is a late-night AI music-persona record store. Enter three songs on repeat, press a vinyl, and get a persona, liner notes, and three hidden-gem tracks.
 
-This app is built for **Cloudflare Workers with Static Assets**: the Worker serves the Vite React frontend from `dist/` and handles `POST /api/press`.
+This app is built for **Cloudflare Workers with Static Assets**: the Worker serves the Vite React frontend from `dist/` and handles `POST /api/press` plus `GET /api/preview`.
 
 ## Stack
 
@@ -71,6 +71,7 @@ npm run deploy
 - `assets.directory` serves `./dist/`
 - `assets.run_worker_first` sends `/api/*` to the Worker
 - `POST /api/press` calls OpenAI, caches by normalized songs + tone, and rate-limits per IP
+- `GET /api/preview` looks up a 30-second Apple Music preview, caches hits/misses, and uses a separate per-IP rate limit
 - `previews` declares a separate rate-limit namespace so Workers Builds can publish branch Previews without sharing production counters
 
 ## API
@@ -91,3 +92,7 @@ npm run deploy
 `tone` is `roast` or `poetic`.
 
 The Worker returns persona titles in English and Chinese, fictional album titles in English and Chinese (`album_title`, `album_title_zh`), pressing number, bilingual genre tags, accent color, bilingual reviews, and three hidden gems with Spotify and YouTube search URLs. Older shelf records without `album_title_zh` still display using `album_title`.
+
+`GET /api/preview?title=<song>&artist=<artist>&lang=en|zh`
+
+Looks up a 30-second preview through the iTunes Search API. Japanese queries try the JP then US storefronts, Hanzi queries try HK then TW, and other queries try US then JP. Hits return `{ found: true, previewUrl, artworkUrl, trackViewUrl, trackName, artistName, country }`. Misses, timeouts, and invalid params return `{ found: false }`.
