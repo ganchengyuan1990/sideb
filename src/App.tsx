@@ -371,10 +371,10 @@ export default function App() {
   const stageClass = useMemo(() => {
     const playing = player.playing ? " is-playing" : "";
     if (busy) return `stage is-pressing${playing}`;
-    if (result || splitResult) return `stage is-pressed${playing}`;
+    if (result || splitResult || splitMode) return `stage is-pressed${playing}`;
     if (inviteMode) return `stage is-invite${playing}`;
     return `stage${playing}`;
-  }, [busy, result, splitResult, inviteMode, player.playing]);
+  }, [busy, result, splitResult, splitMode, inviteMode, player.playing]);
 
   function updateSong(index: number, field: keyof SongInput, value: string) {
     setPresetId(null);
@@ -575,8 +575,8 @@ export default function App() {
     setCrackleEnabled(!sound.crackle);
   }
 
-  const sleevePressed = Boolean(result || splitResult || inviteMode);
-  const obiLabel = splitMode || inviteMode ? t.sideA : "SIDE B";
+  const sleevePressed = Boolean(result || splitResult || inviteMode || splitMode);
+  const obiLabel = splitMode ? "A × B" : inviteMode ? t.sideA : "SIDE B";
   const obiNo = splitResult
     ? `#${splitResult.pressing_no}`
     : result
@@ -585,7 +585,9 @@ export default function App() {
         ? `#${inviteSleeve.pressing_no}`
         : inviteMode
           ? t.sideBAwaiting
-          : "READY";
+          : splitMode
+            ? t.splitKicker
+            : "READY";
 
   return (
     <>
@@ -637,7 +639,7 @@ export default function App() {
               <div className="vinyl" aria-hidden="true">
                 <div className="vinyl-spin">
                   <div
-                    className={`vinyl-label${splitResult ? " is-split" : ""}${inviteMode ? " is-waiting" : ""}`}
+                    className={`vinyl-label${splitResult || splitMode ? " is-split" : ""}${inviteMode ? " is-waiting" : ""}`}
                     style={{
                       ["--accent" as string]: accent,
                       ["--accent-a" as string]: accentA,
@@ -673,6 +675,12 @@ export default function App() {
                       <span>
                         {t.pressingNo} #{splitResult.pressing_no}
                       </span>
+                    </>
+                  ) : splitMode ? (
+                    <>
+                      <em>{t.splitKicker}</em>
+                      <strong>SIDE A × SIDE B</strong>
+                      <span>{busy ? t.pressSteps[pressStep] : t.errorGeneric}</span>
                     </>
                   ) : inviteMode ? (
                     <>
