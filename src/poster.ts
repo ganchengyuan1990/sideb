@@ -1,8 +1,117 @@
 import type { PressResult, SongInput } from "../shared/press";
+import { albumTitle, genreTags, personaTitle, reviewText } from "./display";
+import { copy, type Lang } from "./i18n";
 
 const SIZE = 1080;
 
-function wrapText(
+const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const NO_LINE_START = /^[，。、！？；：,.!?;:）)」』】》〉…—～·]/;
+const NO_LINE_END = /[（(「『【《〈]$/;
+
+function hasCjk(text: string): boolean {
+  return CJK_RE.test(text);
+}
+
+function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const source = text.replace(/\s+/g, " ").trim();
+  if (!source) return [];
+
+  const lines: string[] = [];
+  let current = "";
+
+  const pushLine = (line: string) => {
+    const trimmed = line.trim();
+    if (trimmed) lines.push(trimmed);
+  };
+
+  const fits = (value: string) => ctx.measureText(value).width <= maxWidth;
+
+  const breakLongToken = (token: string) => {
+    let chunk = current;
+    for (const char of token) {
+      const next = chunk + char;
+      if (chunk && !fits(next)) {
+        pushLine(chunk);
+        chunk = char;
+        if (lines.length >= maxLines) {
+          current = chunk;
+          return;
+        }
+      } else {
+        chunk = next;
+      }
+    }
+    current = chunk;
+  };
+
+  if (hasCjk(source)) {
+    const chars = [...source];
+    for (let i = 0; i < chars.length; i += 1) {
+      const char = chars[i];
+      const next = current + char;
+      if (!current || fits(next)) {
+        current = next;
+        continue;
+      }
+
+      if (NO_LINE_START.test(char) && current) {
+        current += char;
+        continue;
+      }
+
+      if (NO_LINE_END.test(current) && current.length > 1) {
+        const opener = current.slice(-1);
+        pushLine(current.slice(0, -1));
+        current = opener + char;
+      } else {
+        pushLine(current);
+        current = char === " " ? "" : char;
+      }
+
+      if (lines.length >= maxLines) break;
+    }
+  } else {
+    const words = source.split(" ");
+    for (const word of words) {
+      const next = current ? `${current} ${word}` : word;
+      if (fits(next)) {
+        current = next;
+        continue;
+      }
+      if (current) pushLine(current);
+      current = "";
+      if (lines.length >= maxLines) break;
+      if (fits(word)) {
+        current = word;
+      } else {
+        breakLongToken(word);
+      }
+      if (lines.length >= maxLines) break;
+    }
+  }
+
+  if (current && lines.length < maxLines) pushLine(current);
+
+  if (lines.length === maxLines) {
+    const consumed = lines.join(hasCjk(source) ? "" : " ");
+    const leftover = hasCjk(source)
+      ? source.replace(/\s+/g, "").length > lines.join("").replace(/\s+/g, "").length
+      : consumed.length < source.length;
+    if (leftover) {
+      const last = lines[maxLines - 1];
+      lines[maxLines - 1] = `${last.replace(/[，。、,.!?;:…]+$/, "")}…`;
+    }
+  }
+
+  return lines.slice(0, maxLines);
+}
+
+function drawWrapped(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -11,67 +120,111 @@ function wrapText(
   lineHeight: number,
   maxLines: number,
 ): number {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (ctx.measureText(next).width <= maxWidth) {
-      current = next;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-    }
-    if (lines.length === maxLines) break;
-  }
-  if (current && lines.length < maxLines) lines.push(current);
-
+  const lines = wrapLines(ctx, text, maxWidth, maxLines);
   lines.forEach((line, index) => {
-    const clipped =
-      index === maxLines - 1 && lines.length === maxLines && words.join(" ") !== lines.join(" ")
-        ? `${line.replace(/[.,;:]?$/, "")}…`
-        : line;
-    ctx.fillText(clipped, x, y + index * lineHeight);
+    ctx.fillText(line, x, y + index * lineHeight);
   });
-
-  return y + lines.length * lineHeight;
+  return y + Math.max(lines.length, 1) * lineHeight;
 }
 
-function drawVinyl(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, accent: string) {
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawVinyl(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  accent: string,
+) {
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = "#141210";
+  ctx.fillStyle = "#12100e";
   ctx.fill();
 
-  for (let r = radius - 8; r > 78; r -= 7) {
+  for (let r = radius - 6; r > radius * 0.34; r -= 3.2) {
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = r % 14 === 0 ? "rgba(239,230,213,0.08)" : "rgba(255,255,255,0.035)";
+    ctx.strokeStyle = r % 9 < 3.2 ? "rgba(239,230,213,0.07)" : "rgba(255,255,255,0.028)";
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
+  const sheen = ctx.createConicGradient(-0.7, cx, cy);
+  sheen.addColorStop(0, "rgba(255,255,255,0)");
+  sheen.addColorStop(0.12, "rgba(255,255,255,0.16)");
+  sheen.addColorStop(0.2, "rgba(255,255,255,0)");
+  sheen.addColorStop(0.55, "rgba(255,255,255,0.05)");
+  sheen.addColorStop(0.62, "rgba(255,255,255,0)");
   ctx.beginPath();
-  ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = sheen;
+  ctx.fill();
+
+  const labelR = radius * 0.31;
+  ctx.beginPath();
+  ctx.arc(cx, cy, labelR + 8, 0, Math.PI * 2);
+  ctx.fillStyle = "#1b1714";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
   ctx.fillStyle = "#EFE6D5";
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx, cy, 72, -Math.PI / 2, Math.PI / 2);
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, labelR, -Math.PI / 2, Math.PI / 2);
+  ctx.closePath();
   ctx.fillStyle = accent;
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-  ctx.fillStyle = "#12100E";
+  ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(27,23,20,0.28)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.fillStyle = "#0c0b0a";
   ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(239,230,213,0.18)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintPaper(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = "rgba(90, 70, 48, 0.045)";
+  for (let i = 0; i < 1400; i += 1) {
+    ctx.fillRect(x + Math.random() * w, y + Math.random() * h, 1.1, 1.1);
+  }
   ctx.restore();
 }
 
 export async function renderPoster(options: {
   result: PressResult;
   songs: SongInput[];
-  lang: "en" | "zh";
+  lang: Lang;
 }): Promise<Blob> {
   await document.fonts.ready;
 
@@ -82,63 +235,130 @@ export async function renderPoster(options: {
   if (!ctx) throw new Error("Canvas is unavailable");
 
   const { result, songs, lang } = options;
-  const review = lang === "zh" ? result.review_zh : result.review_en;
-  const persona = lang === "zh" ? result.persona_title_zh : result.persona_title;
+  const t = copy[lang];
+  const review = reviewText(result, lang);
+  const persona = personaTitle(result, lang);
+  const album = albumTitle(result, lang);
+  const tags = genreTags(result, lang);
+  const serif = lang === "zh" ? "'Noto Serif SC', 'Noto Serif JP', serif" : "'Cormorant Garamond', serif";
+  const sans = lang === "zh" ? "'Noto Sans SC', 'Noto Serif JP', sans-serif" : "Outfit, sans-serif";
 
   ctx.fillStyle = "#12100E";
   ctx.fillRect(0, 0, SIZE, SIZE);
-
-  ctx.fillStyle = "#1B1714";
-  ctx.fillRect(0, 0, SIZE, SIZE);
-
-  ctx.fillStyle = "rgba(239,230,213,0.03)";
+  ctx.fillStyle = "rgba(239,230,213,0.035)";
   for (let i = 0; i < 1800; i += 1) {
     ctx.fillRect(Math.random() * SIZE, Math.random() * SIZE, 1.2, 1.2);
   }
 
+  const sleeveX = 64;
+  const sleeveY = 56;
+  const sleeveW = 528;
+  const sleeveH = 528;
+  const vinylCx = 748;
+  const vinylCy = 320;
+  const vinylR = 228;
+
+  drawVinyl(ctx, vinylCx, vinylCy, vinylR, result.accent_color);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.42)";
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetX = 18;
+  ctx.shadowOffsetY = 16;
   ctx.fillStyle = "#EFE6D5";
-  ctx.fillRect(72, 72, 560, 560);
+  ctx.fillRect(sleeveX, sleeveY, sleeveW, sleeveH);
+  ctx.restore();
+
+  ctx.fillStyle = "#EFE6D5";
+  ctx.fillRect(sleeveX, sleeveY, sleeveW, sleeveH);
+  paintPaper(ctx, sleeveX, sleeveY, sleeveW, sleeveH);
+
   ctx.fillStyle = result.accent_color;
-  ctx.fillRect(430, 72, 202, 560);
+  ctx.fillRect(sleeveX + sleeveW - 168, sleeveY, 168, sleeveH);
 
   ctx.fillStyle = "#1B1714";
-  ctx.font = "700 72px 'Cormorant Garamond', serif";
-  ctx.fillText("SIDE B", 112, 330);
-  ctx.font = "500 22px 'IBM Plex Mono', monospace";
+  ctx.fillRect(sleeveX, sleeveY, 46, sleeveH);
+  ctx.save();
+  ctx.translate(sleeveX + 28, sleeveY + sleeveH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = "#D9A441";
+  ctx.font = "500 15px 'Noto Serif JP', serif";
+  ctx.textAlign = "center";
+  ctx.fillText("深夜放送  ·  SIDE B", 0, 5);
+  ctx.restore();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.28)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sleeveX + 1, sleeveY + 1, sleeveW - 2, sleeveH - 2);
+
+  ctx.fillStyle = "#1B1714";
+  ctx.textAlign = "left";
+  ctx.font = `700 68px ${serif}`;
+  ctx.fillText("SIDE B", sleeveX + 72, sleeveY + 268);
+  ctx.font = "500 20px 'IBM Plex Mono', monospace";
   ctx.fillStyle = "#5b5148";
-  ctx.fillText(`PRESSING #${result.pressing_no}`, 114, 372);
-  ctx.fillRect(114, 392, 120, 2);
+  const pressingLabel =
+    lang === "zh" ? `编号 #${result.pressing_no}` : `PRESSING #${result.pressing_no}`;
+  ctx.fillText(pressingLabel, sleeveX + 74, sleeveY + 308);
+  ctx.fillStyle = "#1B1714";
+  ctx.fillRect(sleeveX + 74, sleeveY + 328, 118, 2);
 
-  drawVinyl(ctx, 760, 250, 210, result.accent_color);
+  ctx.fillStyle = "#5b5148";
+  ctx.font = `500 18px ${sans}`;
+  const sleeveAlbum = album.length > 28 ? `${album.slice(0, 27)}…` : album;
+  ctx.fillText(sleeveAlbum, sleeveX + 74, sleeveY + 368);
 
+  let cursorY = 628;
   ctx.fillStyle = "#EFE6D5";
-  ctx.font = "600 42px 'Cormorant Garamond', serif";
-  ctx.fillText(persona, 72, 700);
+  ctx.font = `600 44px ${serif}`;
+  cursorY = drawWrapped(ctx, persona, 64, cursorY, 952, 50, 2);
 
   ctx.fillStyle = result.accent_color;
-  ctx.font = "500 20px 'IBM Plex Mono', monospace";
-  ctx.fillText(result.album_title.toUpperCase(), 72, 736);
+  ctx.font = `500 20px ${lang === "zh" ? sans : "'IBM Plex Mono', monospace"}`;
+  cursorY = drawWrapped(ctx, album, 64, cursorY + 8, 952, 28, 2) + 10;
 
+  let pillX = 64;
+  const pillY = cursorY;
+  ctx.font = "500 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  tags.slice(0, 3).forEach((tag) => {
+    const label = lang === "zh" ? tag : tag.toUpperCase();
+    const width = ctx.measureText(label).width + 24;
+    roundRect(ctx, pillX, pillY, width, 30, 15);
+    ctx.strokeStyle = "rgba(239,230,213,0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#d8cbb8";
+    ctx.fillText(label, pillX + 12, pillY + 20);
+    pillX += width + 10;
+  });
+
+  cursorY = pillY + 58;
   ctx.fillStyle = "#d8cbb8";
-  ctx.font = "400 24px Outfit, sans-serif";
-  wrapText(ctx, review, 72, 786, 936, 34, 4);
+  ctx.font = `400 24px ${sans}`;
+  cursorY = drawWrapped(ctx, review, 64, cursorY, 952, 34, 4) + 18;
 
   ctx.fillStyle = "#8d8174";
-  ctx.font = "500 16px 'IBM Plex Mono', monospace";
-  ctx.fillText(lang === "zh" ? "你的三首歌" : "YOUR THREE SONGS", 72, 940);
+  ctx.font = "500 15px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.fillText(t.posterSongs, 64, cursorY);
 
   ctx.fillStyle = "#EFE6D5";
-  ctx.font = "400 20px Outfit, sans-serif";
+  ctx.font = `400 20px ${sans}`;
   songs.forEach((song, index) => {
-    ctx.fillText(`${index + 1}. ${song.title} — ${song.artist}`, 72, 972 + index * 28);
+    const line = `${index + 1}. ${song.title} — ${song.artist}`;
+    const clipped =
+      ctx.measureText(line).width > 700 ? `${line.slice(0, 42)}…` : line;
+    ctx.fillText(clipped, 64, cursorY + 32 + index * 28);
   });
 
   ctx.fillStyle = "#D9A441";
-  ctx.font = "600 22px 'Cormorant Garamond', serif";
-  ctx.fillText("SideB", 930, 1032);
+  ctx.font = "600 26px 'Cormorant Garamond', serif";
+  ctx.textAlign = "right";
+  ctx.fillText("SideB", 1016, 1008);
   ctx.fillStyle = "#8d8174";
-  ctx.font = "400 14px 'IBM Plex Mono', monospace";
-  ctx.fillText("TOKYO", 936, 1052);
+  ctx.font = "400 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.fillText(t.posterStamp, 1016, 1032);
+  ctx.fillText("sideb.tokyo", 1016, 1052);
+  ctx.textAlign = "left";
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("Could not export poster");
@@ -156,8 +376,12 @@ export function downloadPoster(blob: Blob, pressingNo: string) {
   URL.revokeObjectURL(url);
 }
 
-export function shareOnX(result: PressResult) {
-  const text = `Just pressed my Side B: ${result.persona_title} — "${result.album_title}" (Pressing #${result.pressing_no}). The hidden side of my playlist. #SideB`;
+export function shareOnX(result: PressResult, lang: Lang) {
+  const t = copy[lang];
+  const persona = personaTitle(result, lang);
+  const album = albumTitle(result, lang);
+  const pressing = lang === "zh" ? `编号 #${result.pressing_no}` : `Pressing #${result.pressing_no}`;
+  const text = `${t.shareLead}: ${persona} — "${album}" (${pressing}). #SideB`;
   const url = `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
   window.open(url, "_blank", "noopener,noreferrer");
 }

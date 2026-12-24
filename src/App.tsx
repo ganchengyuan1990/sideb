@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PressResult, ShelfItem, SongInput, Tone } from "../shared/press";
 import { pressVinyl } from "./api";
+import { albumTitle, genreTags, personaTitle, reviewText } from "./display";
 import { copy, type Lang } from "./i18n";
 import { downloadPoster, renderPoster, shareOnX } from "./poster";
 import { PRESETS } from "./presets";
@@ -25,6 +26,21 @@ function localizeError(error: string | null, lang: Lang): string | null {
   return error === "Press failed" ? t.errorGeneric : error;
 }
 
+function MiniRecord({ accent, pressingNo }: { accent: string; pressingNo: string }) {
+  return (
+    <div className="mini-record" aria-hidden="true">
+      <div className="mini-vinyl" style={{ ["--accent" as string]: accent }}>
+        <i />
+      </div>
+      <div className="mini-sleeve">
+        <span>B</span>
+        <em>#{pressingNo}</em>
+        <b style={{ background: accent }} />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const t = copy[lang];
@@ -32,10 +48,12 @@ export default function App() {
   const [tone, setTone] = useState<Tone>("poetic");
   const [presetId, setPresetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pressStep, setPressStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PressResult | null>(null);
   const [shelf, setShelf] = useState<ShelfItem[]>(() => loadShelf());
   const [exporting, setExporting] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -43,9 +61,29 @@ export default function App() {
       lang === "zh" ? "SideB — 你歌单里藏起来的那一面" : "SideB — The hidden side of your playlist";
   }, [lang]);
 
+  useEffect(() => {
+    if (!busy) {
+      setPressStep(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setPressStep((step) => (step + 1) % t.pressSteps.length);
+    }, 1800);
+    return () => window.clearInterval(timer);
+  }, [busy, t.pressSteps.length]);
+
+  useEffect(() => {
+    if (!result) return;
+    const compact = window.matchMedia("(max-width: 1023px)").matches;
+    if (!compact) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  }, [result]);
+
   const accent = result?.accent_color ?? "#C86D2D";
-  const persona = result ? (lang === "zh" ? result.persona_title_zh : result.persona_title) : "SIDE B";
-  const review = result ? (lang === "zh" ? result.review_zh : result.review_en) : "";
+  const persona = result ? personaTitle(result, lang) : "SIDE B";
+  const album = result ? albumTitle(result, lang) : "";
+  const review = result ? reviewText(result, lang) : "";
 
   const stageClass = useMemo(() => {
     if (busy) return "stage is-pressing";
@@ -142,36 +180,55 @@ export default function App() {
             <div className="sleeve-wrap">
               <div className="vinyl" aria-hidden="true">
                 <div className="vinyl-spin">
+                  <div className="vinyl-label" style={{ ["--accent" as string]: accent }} />
                   <div className="vinyl-hole" />
                 </div>
               </div>
-              <div className="sleeve">
-                <div className="sleeve-orange" style={{ background: `linear-gradient(90deg, rgba(200,109,45,0.12), ${accent})` }} />
+              <div className={`sleeve${result ? " is-pressed" : ""}`}>
+                <div className="sleeve-grain" />
+                <div className="sleeve-obi" aria-hidden="true">
+                  <span className="obi-jp">{t.nightSign}</span>
+                  <span className="obi-en">SIDE B</span>
+                  <span className="obi-no">{result ? `#${result.pressing_no}` : "READY"}</span>
+                </div>
+                <div
+                  className="sleeve-accent"
+                  style={{ background: `linear-gradient(90deg, rgba(200,109,45,0.08), ${accent})` }}
+                />
                 <div className="sleeve-copy">
-                  <strong>SIDE B</strong>
-                  <span>
-                    {t.pressingNo} #{result?.pressing_no ?? "0001"}
-                  </span>
+                  {result ? (
+                    <>
+                      <em>{persona}</em>
+                      <strong>{album}</strong>
+                      <span>
+                        {t.pressingNo} #{result.pressing_no}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>SIDE B</strong>
+                      <span>{t.readyToPress}</span>
+                    </>
+                  )}
                   <div className="sleeve-rule" />
                 </div>
               </div>
             </div>
+            {busy ? (
+              <p className="press-status" aria-live="polite">
+                {t.pressSteps[pressStep]}
+              </p>
+            ) : null}
           </div>
 
-          <div className="panel">
+          <div className="panel" ref={panelRef}>
             {!result ? (
               <>
                 <p className="kicker">{t.heroKicker}</p>
                 <h2>{t.heroTitle}</h2>
                 <p className="lede">{t.heroBody}</p>
-                <SongForm
-                  songs={songs}
-                  labels={t}
-                  onChange={updateSong}
-                />
-                <p className="kicker" style={{ marginTop: 18 }}>
-                  {t.presetsLabel}
-                </p>
+                <SongForm songs={songs} labels={t} onChange={updateSong} />
+                <p className="kicker presets-kicker">{t.presetsLabel}</p>
                 <div className="preset-row">
                   {PRESETS.map((preset) => (
                     <button
@@ -211,7 +268,7 @@ export default function App() {
                   </p>
                 ) : null}
                 <button className="primary press-btn" type="button" onClick={onPress} disabled={busy}>
-                  {busy ? t.pressing : t.press}
+                  {busy ? t.pressSteps[pressStep] : t.press}
                 </button>
               </>
             ) : (
@@ -221,11 +278,12 @@ export default function App() {
                 result={result}
                 songs={songs}
                 persona={persona}
+                album={album}
                 review={review}
                 error={localizeError(error, lang)}
                 exporting={exporting}
                 onDownload={onDownload}
-                onShare={() => shareOnX(result)}
+                onShare={() => shareOnX(result, lang)}
                 onAgain={() => {
                   setResult(null);
                   setError(null);
@@ -235,22 +293,6 @@ export default function App() {
           </div>
         </section>
 
-        {result ? (
-          <section className="result">
-            <div className="persona-card">
-              <div className="persona-head">
-                <span className="house-icon" />
-                {persona.toUpperCase()}
-              </div>
-              <div className="wave" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </div>
-            </div>
-          </section>
-        ) : null}
-
         <section className="shelf">
           <p className="kicker">{t.shelfTitle}</p>
           {shelf.length === 0 ? (
@@ -259,14 +301,11 @@ export default function App() {
             <div className="shelf-grid">
               {shelf.map((item) => (
                 <article className="shelf-card" key={item.id}>
-                  <div className="mini-sleeve">
-                    B
-                    <i style={{ background: item.result.accent_color }} />
-                  </div>
+                  <MiniRecord accent={item.result.accent_color} pressingNo={item.result.pressing_no} />
                   <div>
-                    <h3>{lang === "zh" ? item.result.persona_title_zh : item.result.persona_title}</h3>
+                    <h3>{personaTitle(item.result, lang)}</h3>
                     <p>
-                      {item.result.album_title} · #{item.result.pressing_no}
+                      {albumTitle(item.result, lang)} · #{item.result.pressing_no}
                     </p>
                   </div>
                   <div className="shelf-actions">
@@ -336,6 +375,7 @@ function ResultPanel({
   result,
   songs,
   persona,
+  album,
   review,
   error,
   exporting,
@@ -348,6 +388,7 @@ function ResultPanel({
   result: PressResult;
   songs: SongInput[];
   persona: string;
+  album: string;
   review: string;
   error: string | null;
   exporting: boolean;
@@ -360,10 +401,10 @@ function ResultPanel({
       <p className="kicker">{labels.resultKicker}</p>
       <h2>{persona}</h2>
       <p className="lede">
-        {labels.album}: {result.album_title} · {labels.pressingNo} #{result.pressing_no}
+        {labels.album}: {album} · {labels.pressingNo} #{result.pressing_no}
       </p>
       <div className="meta-row">
-        {result.genre_tags.map((tag) => (
+        {genreTags(result, lang).map((tag) => (
           <span className="tag" key={tag}>
             {tag}
           </span>
@@ -371,15 +412,9 @@ function ResultPanel({
       </div>
       <p className="kicker">{labels.review}</p>
       <p className="review">{review}</p>
-      <p className="kicker" style={{ marginTop: 18 }}>
-        {labels.inputSongs}
-      </p>
-      <p className="review">
-        {songs.map((song) => `${song.title} — ${song.artist}`).join("  ·  ")}
-      </p>
-      <p className="kicker" style={{ marginTop: 18 }}>
-        {labels.gems}
-      </p>
+      <p className="kicker section-gap">{labels.inputSongs}</p>
+      <p className="review">{songs.map((song) => `${song.title} — ${song.artist}`).join("  ·  ")}</p>
+      <p className="kicker section-gap">{labels.gems}</p>
       <p className="lede">{labels.gemsHint}</p>
       <div className="gems">
         {result.hidden_gems.map((gem) => (
@@ -404,7 +439,7 @@ function ResultPanel({
           {error}
         </p>
       ) : null}
-      <div className="action-row" style={{ marginTop: 18 }}>
+      <div className="action-row result-actions">
         <button className="download" type="button" onClick={onDownload} disabled={exporting}>
           {labels.download}
         </button>

@@ -21,8 +21,12 @@ export interface PressResult {
   persona_title: string;
   persona_title_zh: string;
   album_title: string;
+  /** Optional for records saved before V1.1. */
+  album_title_zh?: string;
   pressing_no: string;
   genre_tags: [string, string, string] | string[];
+  /** Optional for records saved before V1.1. */
+  genre_tags_zh?: string[];
   accent_color: AccentColor;
   review_en: string;
   review_zh: string;

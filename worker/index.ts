@@ -1,5 +1,5 @@
 import type { PressResult } from "../shared/press";
-import { pressWithOpenAI } from "./openai";
+import { normalizeCachedPress, pressWithOpenAI } from "./openai";
 import { normalizeCacheKey, parsePressRequest, ValidationError } from "./validate";
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24;
@@ -93,7 +93,7 @@ async function handlePress(request: Request, env: Env, ctx: ExecutionContext): P
   const cacheKey = await sha256Hex(normalizeCacheKey(input));
   const cached = await readCache(cacheKey);
   if (cached) {
-    return json({ ...cached, cached: true });
+    return json({ ...normalizeCachedPress(cached), cached: true });
   }
 
   if (!env.OPENAI_API_KEY) {
