@@ -1,0 +1,43 @@
+export const ACCENT_COLORS = ["#C86D2D", "#2E6F5E", "#D9A441", "#8E3B46"] as const;
+export type AccentColor = (typeof ACCENT_COLORS)[number];
+
+export type Tone = "roast" | "poetic";
+
+export interface SongInput {
+  title: string;
+  artist: string;
+}
+
+export interface HiddenGem {
+  title: string;
+  artist: string;
+  why_en: string;
+  why_zh: string;
+  spotify_url: string;
+  youtube_url: string;
+}
+
+export interface PressResult {
+  persona_title: string;
+  persona_title_zh: string;
+  album_title: string;
+  pressing_no: string;
+  genre_tags: [string, string, string] | string[];
+  accent_color: AccentColor;
+  review_en: string;
+  review_zh: string;
+  hidden_gems: HiddenGem[];
+}
+
+export interface PressRequest {
+  songs: SongInput[];
+  tone: Tone;
+}
+
+export interface ShelfItem {
+  id: string;
+  pressedAt: string;
+  tone: Tone;
+  songs: SongInput[];
+  result: PressResult;
+}
