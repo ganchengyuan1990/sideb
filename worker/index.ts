@@ -1,4 +1,5 @@
 import type { PressResult } from "../shared/press";
+import type { SplitResult } from "../shared/split";
 import {
   CACHE_HOST,
   clientIp,
@@ -10,17 +11,32 @@ import {
 } from "./http";
 import { normalizeCachedPress, pressWithOpenAI } from "./openai";
 import { handlePreview } from "./preview";
-import { normalizeCacheKey, parsePressRequest, ValidationError } from "./validate";
+import { normalizeCachedSplit, splitWithOpenAI } from "./split";
+import {
+  normalizeCacheKey,
+  normalizeSplitCacheKey,
+  parsePressRequest,
+  parseSplitRequest,
+  ValidationError,
+} from "./validate";
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24;
 const PRESS_RATE_LIMIT = 8;
 
-async function readCache(key: string): Promise<PressResult | null> {
+async function readPressCache(key: string): Promise<PressResult | null> {
   return readCacheJson<PressResult>(`${CACHE_HOST}/press/${key}`);
 }
 
-async function writeCache(key: string, result: PressResult): Promise<void> {
+async function writePressCache(key: string, result: PressResult): Promise<void> {
   await writeCacheJson(`${CACHE_HOST}/press/${key}`, result, CACHE_TTL_SECONDS);
+}
+
+async function readSplitCache(key: string): Promise<SplitResult | null> {
+  return readCacheJson<SplitResult>(`${CACHE_HOST}/split/${key}`);
+}
+
+async function writeSplitCache(key: string, result: SplitResult): Promise<void> {
+  await writeCacheJson(`${CACHE_HOST}/split/${key}`, result, CACHE_TTL_SECONDS);
 }
 
 async function allowPress(request: Request, env: Env): Promise<boolean> {
@@ -50,7 +66,7 @@ async function handlePress(request: Request, env: Env, ctx: ExecutionContext): P
   }
 
   const cacheKey = await sha256Hex(normalizeCacheKey(input));
-  const cached = await readCache(cacheKey);
+  const cached = await readPressCache(cacheKey);
   if (cached) {
     return json({ ...normalizeCachedPress(cached), cached: true });
   }
@@ -61,12 +77,54 @@ async function handlePress(request: Request, env: Env, ctx: ExecutionContext): P
 
   try {
     const result = await pressWithOpenAI(env.OPENAI_API_KEY, input, cacheKey);
-    ctx.waitUntil(writeCache(cacheKey, result));
+    ctx.waitUntil(writePressCache(cacheKey, result));
     return json(result);
   } catch (error) {
     console.error(
       JSON.stringify({
         event: "press_failed",
+        message: error instanceof Error ? error.message : "unknown",
+      }),
+    );
+    return json({ error: "The needle skipped. Try pressing again." }, 502);
+  }
+}
+
+async function handleSplit(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
+  }
+
+  if (!(await allowPress(request, env))) {
+    return json({ error: "Too many pressings. Wait a minute and try again." }, 429);
+  }
+
+  let input;
+  try {
+    input = await parseSplitRequest(request);
+  } catch (error) {
+    const message = error instanceof ValidationError ? error.message : "Invalid request";
+    return json({ error: message }, 400);
+  }
+
+  const cacheKey = await sha256Hex(normalizeSplitCacheKey(input));
+  const cached = await readSplitCache(cacheKey);
+  if (cached) {
+    return json({ ...normalizeCachedSplit(cached), cached: true });
+  }
+
+  if (!env.OPENAI_API_KEY) {
+    return json({ error: "The pressing plant is offline. Add an OpenAI key and try again." }, 503);
+  }
+
+  try {
+    const result = await splitWithOpenAI(env.OPENAI_API_KEY, input, cacheKey);
+    ctx.waitUntil(writeSplitCache(cacheKey, result));
+    return json(result);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "split_failed",
         message: error instanceof Error ? error.message : "unknown",
       }),
     );
@@ -84,6 +142,10 @@ export default {
 
     if (url.pathname === "/api/press") {
       return handlePress(request, env, ctx);
+    }
+
+    if (url.pathname === "/api/split") {
+      return handleSplit(request, env, ctx);
     }
 
     if (url.pathname === "/api/preview") {

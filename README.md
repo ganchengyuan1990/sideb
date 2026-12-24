@@ -3,7 +3,7 @@
 **The hidden side of your playlist.**  
 SideB is a late-night AI music-persona record store. Enter three songs on repeat, press a vinyl, and get a persona, liner notes, and three hidden-gem tracks.
 
-This app is built for **Cloudflare Workers with Static Assets**: the Worker serves the Vite React frontend from `dist/` and handles `POST /api/press` plus `GET /api/preview`.
+This app is built for **Cloudflare Workers with Static Assets**: the Worker serves the Vite React frontend from `dist/` and handles `POST /api/press`, `POST /api/split`, plus `GET /api/preview`.
 
 ## Stack
 
@@ -71,6 +71,8 @@ npm run deploy
 - `assets.directory` serves `./dist/`
 - `assets.run_worker_first` sends `/api/*` to the Worker
 - `POST /api/press` calls OpenAI, caches by normalized songs + tone, and rate-limits per IP
+- `POST /api/split` presses a two-player Split 7″ from Side A and Side B, caches by tone + both tracklists, and shares the press rate limit
+- Invite links live in the URL hash (`/#a=…`, `/#ab=…&b=…`) so a shared Split 7″ needs no database
 - `GET /api/preview` looks up a 30-second Apple Music preview, caches hits/misses, and uses a separate per-IP rate limit
 - `previews` declares a separate rate-limit namespace so Workers Builds can publish branch Previews without sharing production counters
 
@@ -92,6 +94,34 @@ npm run deploy
 `tone` is `roast` or `poetic`.
 
 The Worker returns persona titles in English and Chinese, fictional album titles in English and Chinese (`album_title`, `album_title_zh`), pressing number, bilingual genre tags, accent color, bilingual reviews, and three hidden gems with Spotify and YouTube search URLs. Older shelf records without `album_title_zh` still display using `album_title`.
+
+`POST /api/split`
+
+```json
+{
+  "a": {
+    "name": "Mika",
+    "songs": [
+      { "title": "Midnight Pretenders", "artist": "Tomoko Aran" },
+      { "title": "Sparkle", "artist": "Tatsuro Yamashita" },
+      { "title": "Plastic Love", "artist": "Mariya Takeuchi" }
+    ]
+  },
+  "b": {
+    "name": "Ken",
+    "songs": [
+      { "title": "Skinny Love", "artist": "Bon Iver" },
+      { "title": "Space Song", "artist": "Beach House" },
+      { "title": "Motion Sickness", "artist": "Phoebe Bridgers" }
+    ]
+  },
+  "tone": "poetic"
+}
+```
+
+The Worker returns a compatibility score, bilingual relationship title, split album title, joint review, poster hook, and 1–2 shared hidden gems with Spotify and YouTube search URLs. Nicknames are optional and are not part of the cache key.
+
+Invite a friend with `/#a=<payload>`. After Side B is pressed, `/#ab=<payloadA>&b=<payloadB>` reopens the same Split 7″.
 
 `GET /api/preview?title=<song>&artist=<artist>&lang=en|zh`
 

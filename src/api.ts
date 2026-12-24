@@ -1,4 +1,5 @@
 import type { PressRequest, PressResult, PreviewLang, PreviewResponse } from "../shared/press";
+import type { SplitRequest, SplitResult } from "../shared/split";
 import { lookupItunesPreview } from "../shared/preview-lookup";
 import { normalizePreviewField } from "../shared/preview-match";
 
@@ -15,6 +16,26 @@ export async function pressVinyl(payload: PressRequest): Promise<PressResult> {
     | null;
 
   if (!response.ok || !data || !("persona_title" in data)) {
+    const message = data && "error" in data && data.error ? data.error : "Press failed";
+    throw new Error(message);
+  }
+
+  return data;
+}
+
+export async function pressSplit(payload: SplitRequest): Promise<SplitResult> {
+  const response = await fetch("/api/split", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json().catch(() => null)) as
+    | (SplitResult & { error?: string })
+    | { error?: string }
+    | null;
+
+  if (!response.ok || !data || !("compatibility_score" in data)) {
     const message = data && "error" in data && data.error ? data.error : "Press failed";
     throw new Error(message);
   }
