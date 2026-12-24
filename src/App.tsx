@@ -76,13 +76,14 @@ function useGemPreviews(gems: HiddenGem[] | null, lang: Lang): Record<string, Pr
     for (const gem of gems) loading[gemTrackId(gem)] = "loading";
     setPreviews(loading);
 
-    for (const gem of gems) {
-      const id = gemTrackId(gem);
-      void fetchPreview(gem.title, gem.artist, lang).then((result) => {
+    void (async () => {
+      for (const gem of gems) {
+        const id = gemTrackId(gem);
+        const result = await fetchPreview(gem.title, gem.artist, lang);
         if (cancelled) return;
         setPreviews((current) => ({ ...current, [id]: result }));
-      });
-    }
+      }
+    })();
 
     return () => {
       cancelled = true;

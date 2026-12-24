@@ -154,7 +154,9 @@ export async function lookupItunesPreview(
 
   for (const country of storefronts) {
     const results = await searchSongs(term, country, options);
-    if (results === null) continue;
+    if (results === null) {
+      return { result: MISS, cacheable: false };
+    }
     sawSuccessfulResponse = true;
     const match = pickBestPreview(results, title, artist);
     if (match && isHttpsUrl(match.previewUrl)) {
@@ -164,12 +166,16 @@ export async function lookupItunesPreview(
 
   for (const country of storefronts) {
     const artists = await searchArtists(artist, country, options);
-    if (artists === null) continue;
+    if (artists === null) {
+      return { result: MISS, cacheable: false };
+    }
     sawSuccessfulResponse = true;
     for (const candidate of artistCandidates(artists, artist)) {
       if (!candidate.artistId) continue;
       const songs = await lookupArtistSongs(candidate.artistId, country, options);
-      if (songs === null) continue;
+      if (songs === null) {
+        return { result: MISS, cacheable: false };
+      }
       sawSuccessfulResponse = true;
       const match = pickBestPreview(songs, title, artist);
       if (match && isHttpsUrl(match.previewUrl)) {
