@@ -45,3 +45,21 @@ export interface ShelfItem {
   songs: SongInput[];
   result: PressResult;
 }
+
+export type PreviewLang = "en" | "zh";
+
+export interface PreviewHit {
+  found: true;
+  previewUrl: string;
+  artworkUrl: string;
+  trackViewUrl: string;
+  trackName: string;
+  artistName: string;
+  country: string;
+}
+
+export interface PreviewMiss {
+  found: false;
+}
+
+export type PreviewResponse = PreviewHit | PreviewMiss;

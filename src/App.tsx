@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { PressResult, ShelfItem, SongInput, Tone } from "../shared/press";
-import { pressVinyl } from "./api";
+import type { HiddenGem, PressResult, PreviewResponse, ShelfItem, SongInput, Tone } from "../shared/press";
+import { fetchPreview, pressVinyl } from "./api";
+import {
+  getSoundPrefs,
+  isAudioUnlocked,
+  playNeedleDrop,
+  setCrackleEnabled,
+  setSoundEnabled,
+  subscribeSoundPrefs,
+  unlockAudio,
+  type SoundPrefs,
+} from "./audio";
 import { albumTitle, genreTags, personaTitle, reviewText } from "./display";
 import { copy, type Lang } from "./i18n";
+import { formatClock, stopPlayback, usePlayer } from "./player";
 import { downloadPoster, renderPoster, shareOnX } from "./poster";
 import { PRESETS } from "./presets";
 import { addToShelf, loadShelf, removeFromShelf } from "./storage";
@@ -26,6 +37,10 @@ function localizeError(error: string | null, lang: Lang): string | null {
   return error === "Press failed" ? t.errorGeneric : error;
 }
 
+function gemTrackId(gem: HiddenGem): string {
+  return `${gem.title}::${gem.artist}`;
+}
+
 function MiniRecord({ accent, pressingNo }: { accent: string; pressingNo: string }) {
   return (
     <div className="mini-record" aria-hidden="true">
@@ -41,6 +56,42 @@ function MiniRecord({ accent, pressingNo }: { accent: string; pressingNo: string
   );
 }
 
+function useSoundPrefs(): SoundPrefs {
+  const [prefs, setPrefs] = useState<SoundPrefs>(() => getSoundPrefs());
+  useEffect(() => subscribeSoundPrefs(setPrefs), []);
+  return prefs;
+}
+
+function useGemPreviews(gems: HiddenGem[] | null, lang: Lang): Record<string, PreviewResponse | "loading"> {
+  const [previews, setPreviews] = useState<Record<string, PreviewResponse | "loading">>({});
+
+  useEffect(() => {
+    if (!gems || gems.length === 0) {
+      setPreviews({});
+      return;
+    }
+
+    let cancelled = false;
+    const loading: Record<string, "loading"> = {};
+    for (const gem of gems) loading[gemTrackId(gem)] = "loading";
+    setPreviews(loading);
+
+    for (const gem of gems) {
+      const id = gemTrackId(gem);
+      void fetchPreview(gem.title, gem.artist, lang).then((result) => {
+        if (cancelled) return;
+        setPreviews((current) => ({ ...current, [id]: result }));
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gems, lang]);
+
+  return previews;
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const t = copy[lang];
@@ -54,6 +105,9 @@ export default function App() {
   const [shelf, setShelf] = useState<ShelfItem[]>(() => loadShelf());
   const [exporting, setExporting] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const player = usePlayer();
+  const sound = useSoundPrefs();
+  const previews = useGemPreviews(result?.hidden_gems ?? null, lang);
 
   useEffect(() => {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -80,16 +134,24 @@ export default function App() {
     panelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   }, [result]);
 
+  useEffect(() => {
+    stopPlayback();
+    if (result && isAudioUnlocked() && getSoundPrefs().enabled) {
+      playNeedleDrop();
+    }
+  }, [result]);
+
   const accent = result?.accent_color ?? "#C86D2D";
   const persona = result ? personaTitle(result, lang) : "SIDE B";
   const album = result ? albumTitle(result, lang) : "";
   const review = result ? reviewText(result, lang) : "";
 
   const stageClass = useMemo(() => {
-    if (busy) return "stage is-pressing";
-    if (result) return "stage is-pressed";
-    return "stage";
-  }, [busy, result]);
+    const playing = player.playing ? " is-playing" : "";
+    if (busy) return `stage is-pressing${playing}`;
+    if (result) return `stage is-pressed${playing}`;
+    return `stage${playing}`;
+  }, [busy, result, player.playing]);
 
   function updateSong(index: number, field: keyof SongInput, value: string) {
     setPresetId(null);
@@ -105,6 +167,9 @@ export default function App() {
   }
 
   async function onPress() {
+    unlockAudio();
+    stopPlayback();
+    if (sound.enabled) playNeedleDrop();
     if (!songsReady(songs)) {
       setError("needSongs");
       return;
@@ -146,11 +211,22 @@ export default function App() {
   }
 
   function revisit(item: ShelfItem) {
+    stopPlayback();
     setSongs(item.songs);
     setTone(item.tone);
     setResult(item.result);
     setError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function toggleSound() {
+    unlockAudio();
+    setSoundEnabled(!sound.enabled);
+  }
+
+  function toggleCrackle() {
+    unlockAudio();
+    setCrackleEnabled(!sound.crackle);
   }
 
   return (
@@ -166,13 +242,24 @@ export default function App() {
               <span className="kissa">{t.kissa}</span>
             </div>
           </div>
-          <button
-            className="lang-toggle"
-            type="button"
-            onClick={() => setLang((current) => (current === "en" ? "zh" : "en"))}
-          >
-            {t.language}
-          </button>
+          <div className="topbar-controls">
+            <button
+              className={`sound-toggle${sound.enabled ? " is-on" : ""}`}
+              type="button"
+              aria-pressed={sound.enabled}
+              aria-label={sound.enabled ? t.soundOff : t.soundOn}
+              onClick={toggleSound}
+            >
+              {t.sound}
+            </button>
+            <button
+              className="lang-toggle"
+              type="button"
+              onClick={() => setLang((current) => (current === "en" ? "zh" : "en"))}
+            >
+              {t.language}
+            </button>
+          </div>
         </header>
 
         <section className="hero">
@@ -183,6 +270,11 @@ export default function App() {
                   <div className="vinyl-label" style={{ ["--accent" as string]: accent }} />
                   <div className="vinyl-hole" />
                 </div>
+              </div>
+              <div className={`tonearm${player.playing ? " is-playing" : ""}`} aria-hidden="true">
+                <span className="tonearm-pivot" />
+                <span className="tonearm-arm" />
+                <span className="tonearm-head" />
               </div>
               <div className={`sleeve${result ? " is-pressed" : ""}`}>
                 <div className="sleeve-grain" />
@@ -213,6 +305,17 @@ export default function App() {
                   <div className="sleeve-rule" />
                 </div>
               </div>
+            </div>
+            <div className="deck-controls">
+              <button
+                className={`crackle-toggle${sound.crackle ? " is-on" : ""}`}
+                type="button"
+                aria-pressed={sound.crackle}
+                aria-label={sound.crackle ? t.crackleOff : t.crackleOn}
+                onClick={toggleCrackle}
+              >
+                {t.crackle}
+              </button>
             </div>
             {busy ? (
               <p className="press-status" aria-live="polite">
@@ -282,9 +385,12 @@ export default function App() {
                 review={review}
                 error={localizeError(error, lang)}
                 exporting={exporting}
+                previews={previews}
+                player={player}
                 onDownload={onDownload}
                 onShare={() => shareOnX(result, lang)}
                 onAgain={() => {
+                  stopPlayback();
                   setResult(null);
                   setError(null);
                 }}
@@ -315,7 +421,10 @@ export default function App() {
                     <button
                       className="ghost"
                       type="button"
-                      onClick={() => setShelf(removeFromShelf(item.id))}
+                      onClick={() => {
+                        stopPlayback();
+                        setShelf(removeFromShelf(item.id));
+                      }}
                     >
                       {t.shelfRemove}
                     </button>
@@ -379,6 +488,8 @@ function ResultPanel({
   review,
   error,
   exporting,
+  previews,
+  player,
   onDownload,
   onShare,
   onAgain,
@@ -392,10 +503,17 @@ function ResultPanel({
   review: string;
   error: string | null;
   exporting: boolean;
+  previews: Record<string, PreviewResponse | "loading">;
+  player: ReturnType<typeof usePlayer>;
   onDownload: () => void;
   onShare: () => void;
   onAgain: () => void;
 }) {
+  const anyPreview = result.hidden_gems.some((gem) => {
+    const preview = previews[gemTrackId(gem)];
+    return preview && preview !== "loading" && preview.found;
+  });
+
   return (
     <>
       <p className="kicker">{labels.resultKicker}</p>
@@ -417,23 +535,74 @@ function ResultPanel({
       <p className="kicker section-gap">{labels.gems}</p>
       <p className="lede">{labels.gemsHint}</p>
       <div className="gems">
-        {result.hidden_gems.map((gem) => (
-          <article className="gem" key={`${gem.title}-${gem.artist}`}>
-            <h3>{gem.title}</h3>
-            <p>
-              {gem.artist} — {lang === "zh" ? gem.why_zh : gem.why_en}
-            </p>
-            <div className="gem-actions">
-              <a href={gem.spotify_url} target="_blank" rel="noreferrer">
-                {labels.spotify}
-              </a>
-              <a href={gem.youtube_url} target="_blank" rel="noreferrer">
-                {labels.youtube}
-              </a>
-            </div>
-          </article>
-        ))}
+        {result.hidden_gems.map((gem) => {
+          const id = gemTrackId(gem);
+          const preview = previews[id];
+          const hit = preview && preview !== "loading" && preview.found ? preview : null;
+          const active = player.trackId === id;
+          const playing = active && player.playing;
+          const progress = active && player.duration > 0 ? Math.min(100, (player.currentTime / player.duration) * 100) : 0;
+
+          return (
+            <article className={`gem${active ? " is-active" : ""}`} key={id}>
+              <div className="gem-head">
+                {hit ? (
+                  <button
+                    className={`gem-play${playing ? " is-playing" : ""}`}
+                    type="button"
+                    aria-label={playing ? `${labels.pause} ${gem.title}` : `${labels.play} ${gem.title}`}
+                    onClick={() => {
+                      unlockAudio();
+                      player.toggle({
+                        id,
+                        title: gem.title,
+                        artist: gem.artist,
+                        previewUrl: hit.previewUrl,
+                        artworkUrl: hit.artworkUrl,
+                        trackViewUrl: hit.trackViewUrl,
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
+                  </button>
+                ) : preview === "loading" ? (
+                  <span className="gem-play is-loading" aria-label={labels.previewLoading} />
+                ) : null}
+                <div className="gem-copy">
+                  <h3>{gem.title}</h3>
+                  <p>
+                    {gem.artist} — {lang === "zh" ? gem.why_zh : gem.why_en}
+                  </p>
+                </div>
+              </div>
+              {active ? (
+                <div className="gem-progress" aria-hidden="true">
+                  <div className="gem-progress-track">
+                    <i style={{ width: `${progress}%` }} />
+                  </div>
+                  <span>
+                    {formatClock(player.currentTime)} / {formatClock(player.duration || 30)}
+                  </span>
+                </div>
+              ) : null}
+              <div className="gem-actions">
+                <a href={gem.spotify_url} target="_blank" rel="noreferrer">
+                  {labels.spotify}
+                </a>
+                <a href={gem.youtube_url} target="_blank" rel="noreferrer">
+                  {labels.youtube}
+                </a>
+                {hit?.trackViewUrl ? (
+                  <a href={hit.trackViewUrl} target="_blank" rel="noreferrer">
+                    {labels.appleMusic}
+                  </a>
+                ) : null}
+              </div>
+            </article>
+          );
+        })}
       </div>
+      {anyPreview ? <p className="preview-credit">{labels.previewCredit}</p> : null}
       {error ? (
         <p className="error" role="alert">
           {error}

@@ -125,7 +125,16 @@ img {
   color: var(--muted);
 }
 
-.lang-toggle {
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lang-toggle,
+.sound-toggle,
+.crackle-toggle {
   border: 1px solid var(--line);
   background: var(--walnut);
   color: var(--cream);
@@ -136,6 +145,20 @@ img {
   letter-spacing: 0.08em;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.sound-toggle.is-on,
+.crackle-toggle.is-on {
+  border-color: rgba(217, 164, 65, 0.55);
+  color: var(--amber);
+}
+
+.sound-toggle:focus-visible,
+.lang-toggle:focus-visible,
+.crackle-toggle:focus-visible,
+.gem-play:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 .hero {
@@ -363,6 +386,75 @@ img {
   animation: spin 7.5s linear infinite;
 }
 
+.stage.is-playing .vinyl-spin {
+  animation: spin 2.4s linear infinite;
+}
+
+.tonearm {
+  position: absolute;
+  top: 6%;
+  right: 2%;
+  width: 34%;
+  height: 78%;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: 82% 10%;
+  transform: rotate(-26deg);
+  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tonearm.is-playing {
+  transform: rotate(10deg);
+}
+
+.tonearm-pivot {
+  position: absolute;
+  top: 4%;
+  right: 10%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 35% 30%, #f0d7a2, #b08a45 46%, #5c4524 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.tonearm-arm {
+  position: absolute;
+  top: 10%;
+  right: 16%;
+  width: 5px;
+  height: 68%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #d7c09a, #8d7350 40%, #3a3128);
+  transform: rotate(18deg);
+  transform-origin: top center;
+  box-shadow: 1px 0 0 rgba(255, 236, 196, 0.18);
+}
+
+.tonearm-head {
+  position: absolute;
+  right: 28%;
+  bottom: 16%;
+  width: 18px;
+  height: 12px;
+  border-radius: 3px 3px 6px 6px;
+  background: linear-gradient(180deg, #c9b48a, #6d5a3d);
+  transform: rotate(18deg);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.deck-controls {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.crackle-toggle {
+  min-height: 36px;
+  opacity: 0.86;
+}
+
 .press-status {
   margin: 14px 0 0;
   font-family: var(--mono);
@@ -380,7 +472,8 @@ img {
 
 @media (prefers-reduced-motion: reduce) {
   .vinyl,
-  .vinyl-spin {
+  .vinyl-spin,
+  .tonearm {
     transition: none;
     animation: none !important;
   }
@@ -472,6 +565,7 @@ img {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 12px;
 }
 
 .preset-row,
@@ -583,6 +677,49 @@ img {
   background: rgba(18, 16, 14, 0.45);
 }
 
+.gem.is-active {
+  border-color: rgba(217, 164, 65, 0.38);
+}
+
+.gem-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.gem-head:not(:has(.gem-play)) {
+  grid-template-columns: 1fr;
+}
+
+.gem-play {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(217, 164, 65, 0.45);
+  background: rgba(27, 23, 20, 0.92);
+  color: var(--amber);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.gem-play.is-playing {
+  background: var(--amber);
+  color: var(--ink);
+  border-color: var(--amber);
+}
+
+.gem-play.is-loading {
+  border-style: dashed;
+  opacity: 0.7;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
 .gem h3 {
   margin: 0;
   font-family: var(--serif);
@@ -592,6 +729,52 @@ img {
 .gem p {
   margin: 6px 0 12px;
   color: var(--cream-dim);
+}
+
+.gem-copy p {
+  margin-bottom: 0;
+}
+
+.gem-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0 4px;
+}
+
+.gem-progress-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(239, 230, 213, 0.12);
+  overflow: hidden;
+}
+
+.gem-progress-track i {
+  display: block;
+  height: 100%;
+  background: var(--amber);
+}
+
+.gem-progress span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.preview-credit {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
 }
 
 .gem a {
@@ -765,6 +948,20 @@ img {
 @media (max-width: 430px) {
   .shell {
     width: min(1120px, calc(100% - 24px));
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .topbar-controls {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .gem-progress {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .sleeve-wrap {

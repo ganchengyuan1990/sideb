@@ -1,4 +1,4 @@
-import type { PressRequest, PressResult } from "../shared/press";
+import type { PressRequest, PressResult, PreviewLang, PreviewResponse } from "../shared/press";
 
 export async function pressVinyl(payload: PressRequest): Promise<PressResult> {
   const response = await fetch("/api/press", {
@@ -18,4 +18,41 @@ export async function pressVinyl(payload: PressRequest): Promise<PressResult> {
   }
 
   return data;
+}
+
+const previewMemory = new Map<string, Promise<PreviewResponse>>();
+
+function previewKey(title: string, artist: string, lang: PreviewLang): string {
+  return `${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}|${lang}`;
+}
+
+export async function fetchPreview(
+  title: string,
+  artist: string,
+  lang: PreviewLang,
+): Promise<PreviewResponse> {
+  const key = previewKey(title, artist, lang);
+  const existing = previewMemory.get(key);
+  if (existing) return existing;
+
+  const request = (async () => {
+    try {
+      const params = new URLSearchParams({
+        title: title.trim(),
+        artist: artist.trim(),
+        lang,
+      });
+      const response = await fetch(`/api/preview?${params.toString()}`);
+      const data = (await response.json().catch(() => null)) as PreviewResponse | null;
+      if (!data || data.found !== true || !data.previewUrl) {
+        return { found: false } as const;
+      }
+      return data;
+    } catch {
+      return { found: false } as const;
+    }
+  })();
+
+  previewMemory.set(key, request);
+  return request;
 }
