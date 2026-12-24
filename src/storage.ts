@@ -16,8 +16,42 @@ export function loadShelf(): ShelfItem[] {
   }
 }
 
+function dropCoverImages(items: ShelfItem[], keepFirst: boolean): ShelfItem[] {
+  return items.map((item, index) => {
+    if (keepFirst && index === 0) return item;
+    if (!item.coverImage) return item;
+    const { coverImage: _coverImage, ...rest } = item;
+    return rest;
+  });
+}
+
 export function saveShelf(items: ShelfItem[]): void {
-  localStorage.setItem(KEY, JSON.stringify(items.slice(0, MAX_ITEMS)));
+  const next = items.slice(0, MAX_ITEMS);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    return;
+  } catch (error) {
+    const quota =
+      error instanceof DOMException &&
+      (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED");
+    if (!quota) {
+      console.error("Could not save the record shelf");
+      return;
+    }
+  }
+
+  try {
+    localStorage.setItem(KEY, JSON.stringify(dropCoverImages(next, true)));
+    return;
+  } catch {
+    // Keep going and drop every cover if the newest thumbnail still overflows.
+  }
+
+  try {
+    localStorage.setItem(KEY, JSON.stringify(dropCoverImages(next, false)));
+  } catch {
+    console.error("Could not save the record shelf");
+  }
 }
 
 function isSplitItem(entry: ShelfItem): boolean {
@@ -41,12 +75,31 @@ export function addToShelf(item: ShelfItem): ShelfItem[] {
   const current = loadShelf();
   const existing = current.find((entry) => isSamePressing(entry, item));
   const nextItem: ShelfItem = existing
-    ? { ...item, id: existing.id, pressedAt: item.pressedAt }
+    ? {
+        ...item,
+        id: existing.id,
+        pressedAt: item.pressedAt,
+        coverImage: item.coverImage ?? existing.coverImage,
+        originalSleeve: item.originalSleeve ?? existing.originalSleeve,
+      }
     : item;
   const next = [
     nextItem,
     ...current.filter((entry) => entry.id !== nextItem.id && !isSamePressing(entry, item)),
   ].slice(0, MAX_ITEMS);
+  saveShelf(next);
+  return next;
+}
+
+export function updateShelfItem(id: string, patch: Partial<ShelfItem>): ShelfItem[] {
+  const next = loadShelf().map((entry) => {
+    if (entry.id !== id) return entry;
+    const merged: ShelfItem = { ...entry, ...patch, id: entry.id };
+    if ("coverImage" in patch && !patch.coverImage) {
+      delete merged.coverImage;
+    }
+    return merged;
+  });
   saveShelf(next);
   return next;
 }

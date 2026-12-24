@@ -36,6 +36,14 @@
         "limit": 30,
         "period": 60
       }
+    },
+    {
+      "name": "COVER_LIMITER",
+      "namespace_id": "2405",
+      "simple": {
+        "limit": 3,
+        "period": 60
+      }
     }
   ],
   "secrets": {
@@ -56,6 +64,14 @@
         "namespace_id": "2404",
         "simple": {
           "limit": 30,
+          "period": 60
+        }
+      },
+      {
+        "name": "COVER_LIMITER",
+        "namespace_id": "2406",
+        "simple": {
+          "limit": 3,
           "period": 60
         }
       }

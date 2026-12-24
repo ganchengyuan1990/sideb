@@ -1,7 +1,23 @@
 import type { SplitResult } from "./split";
 
 export const ACCENT_COLORS = ["#C86D2D", "#2E6F5E", "#D9A441", "#8E3B46"] as const;
-export type AccentColor = (typeof ACCENT_COLORS)[number];
+export const SLEEVE_ACCENT_COLORS = [
+  "#C86D2D",
+  "#2E6F5E",
+  "#D9A441",
+  "#8E3B46",
+  "#2F486E",
+  "#5B3E5E",
+] as const;
+export type AccentColor = (typeof SLEEVE_ACCENT_COLORS)[number];
+
+export function isPressAccent(value: string): value is (typeof ACCENT_COLORS)[number] {
+  return (ACCENT_COLORS as readonly string[]).includes(value);
+}
+
+export function isSleeveAccent(value: string): value is AccentColor {
+  return (SLEEVE_ACCENT_COLORS as readonly string[]).includes(value);
+}
 
 export type Tone = "roast" | "poetic";
 
@@ -56,6 +72,20 @@ export interface ShelfItem {
   splitResult?: SplitResult;
   payloadA?: string;
   payloadB?: string;
+  /** Tiny JPEG data URL for a customized sleeve cover. */
+  coverImage?: string;
+  /** Original titles and accent, used by Reset to original. */
+  originalSleeve?: SleeveOriginal;
+}
+
+export interface SleeveOriginal {
+  album_title: string;
+  album_title_zh?: string;
+  persona_title: string;
+  persona_title_zh: string;
+  accent_color: AccentColor;
+  relation_title?: string;
+  relation_title_zh?: string;
 }
 
 export type PreviewLang = "en" | "zh";

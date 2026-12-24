@@ -1,6 +1,6 @@
 import type { AccentColor, HiddenGem, SongInput, Tone } from "./press";
 
-const ACCENT_COLORS = ["#C86D2D", "#2E6F5E", "#D9A441", "#8E3B46"] as const;
+const ACCENT_COLORS = ["#C86D2D", "#2E6F5E", "#D9A441", "#8E3B46", "#2F486E", "#5B3E5E"] as const;
 
 export const SPLIT_INVITE_VERSION = 1;
 export const MAX_INVITE_PAYLOAD = 1800;

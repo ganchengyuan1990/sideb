@@ -1,3 +1,9 @@
+import type {
+  CoverRequest,
+  CoverResponse,
+  CustomizeTitleRequest,
+  CustomizeTitleResponse,
+} from "../shared/customize";
 import type { PressRequest, PressResult, PreviewLang, PreviewResponse } from "../shared/press";
 import type { SplitRequest, SplitResult } from "../shared/split";
 import { lookupItunesPreview } from "../shared/preview-lookup";
@@ -20,6 +26,38 @@ export async function pressVinyl(payload: PressRequest): Promise<PressResult> {
     throw new Error(message);
   }
 
+  return data;
+}
+
+export async function customizeTitles(payload: CustomizeTitleRequest): Promise<CustomizeTitleResponse> {
+  const response = await fetch("/api/customize-title", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = (await response.json().catch(() => null)) as
+    | (CustomizeTitleResponse & { error?: string })
+    | { error?: string }
+    | null;
+  if (!response.ok || !data || !("titles" in data) || !Array.isArray(data.titles)) {
+    throw new Error(data && "error" in data && data.error ? data.error : "Press failed");
+  }
+  return data;
+}
+
+export async function generateCover(payload: CoverRequest): Promise<CoverResponse> {
+  const response = await fetch("/api/cover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = (await response.json().catch(() => null)) as
+    | (CoverResponse & { error?: string })
+    | { error?: string }
+    | null;
+  if (!response.ok || !data || !("imageDataUrl" in data) || !data.imageDataUrl) {
+    throw new Error(data && "error" in data && data.error ? data.error : "Press failed");
+  }
   return data;
 }
 

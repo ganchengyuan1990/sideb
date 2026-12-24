@@ -1,13 +1,12 @@
 import type { PressResult, SongInput } from "../shared/press";
 import type { SplitResult } from "../shared/split";
+import { loadPosterImage } from "./cover";
 import { albumTitle, genreTags, personaTitle, relationTitle, reviewText, splitAlbumTitle, splitHook } from "./display";
 import { copy, type Lang } from "./i18n";
 
 const SIZE = 1080;
 const BRAND_RIGHT = 1016;
 const BRAND_MAX_WIDTH = 420;
-const SONG_LEFT = 64;
-const SONG_BRAND_GAP = 28;
 const X_LIMIT = 280;
 const X_URL_WEIGHT = 23;
 const X_COMFORT_LIMIT = 260;
@@ -217,6 +216,29 @@ function drawVinyl(
   ctx.restore();
 }
 
+function hexToRgb(hex: string): [number, number, number] | null {
+  const cleaned = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return null;
+  return [
+    Number.parseInt(cleaned.slice(0, 2), 16),
+    Number.parseInt(cleaned.slice(2, 4), 16),
+    Number.parseInt(cleaned.slice(4, 6), 16),
+  ];
+}
+
+function posterInk(accent: string): string {
+  const rgb = hexToRgb(accent);
+  if (!rgb) return "#EFE6D5";
+  const [r, g, b] = rgb;
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (luminance >= 0.38) return accent;
+  const mix = (channel: number, cream: number) => Math.round(channel * 0.42 + cream * 0.58);
+  const next = [mix(r, 239), mix(g, 230), mix(b, 213)]
+    .map((channel) => channel.toString(16).padStart(2, "0"))
+    .join("");
+  return `#${next}`;
+}
+
 function clipToWidth(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
   let clipped = text;
@@ -310,6 +332,29 @@ function openShareIntent(intentUrl: string) {
   window.location.assign(intentUrl);
 }
 
+async function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  src: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const image = await loadPosterImage(src);
+  const sourceWidth = "naturalWidth" in image ? image.naturalWidth : image.width;
+  const sourceHeight = "naturalHeight" in image ? image.naturalHeight : image.height;
+  const side = Math.min(sourceWidth, sourceHeight);
+  const sx = (sourceWidth - side) / 2;
+  const sy = (sourceHeight - side) / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(image, sx, sy, side, side, x, y, w, h);
+  ctx.restore();
+  if ("close" in image && typeof image.close === "function") image.close();
+}
+
 function paintPaper(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   ctx.save();
   ctx.beginPath();
@@ -326,6 +371,7 @@ export async function renderPoster(options: {
   result: PressResult;
   songs: SongInput[];
   lang: Lang;
+  coverImage?: string | null;
 }): Promise<Blob> {
   await document.fonts.ready;
 
@@ -335,7 +381,7 @@ export async function renderPoster(options: {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable");
 
-  const { result, songs, lang } = options;
+  const { result, songs, lang, coverImage } = options;
   const t = copy[lang];
   const review = reviewText(result, lang);
   const persona = personaTitle(result, lang);
@@ -372,10 +418,22 @@ export async function renderPoster(options: {
 
   ctx.fillStyle = "#EFE6D5";
   ctx.fillRect(sleeveX, sleeveY, sleeveW, sleeveH);
-  paintPaper(ctx, sleeveX, sleeveY, sleeveW, sleeveH);
+  if (coverImage) {
+    try {
+      await drawCoverImage(ctx, coverImage, sleeveX, sleeveY, sleeveW, sleeveH);
+      ctx.fillStyle = "rgba(18,16,14,0.42)";
+      ctx.fillRect(sleeveX, sleeveY, sleeveW, sleeveH);
+    } catch {
+      paintPaper(ctx, sleeveX, sleeveY, sleeveW, sleeveH);
+    }
+  } else {
+    paintPaper(ctx, sleeveX, sleeveY, sleeveW, sleeveH);
+  }
 
   ctx.fillStyle = result.accent_color;
+  ctx.globalAlpha = coverImage ? 0.78 : 1;
   ctx.fillRect(sleeveX + sleeveW - 168, sleeveY, 168, sleeveH);
+  ctx.globalAlpha = 1;
 
   ctx.fillStyle = "#1B1714";
   ctx.fillRect(sleeveX, sleeveY, 46, sleeveH);
@@ -392,19 +450,19 @@ export async function renderPoster(options: {
   ctx.lineWidth = 2;
   ctx.strokeRect(sleeveX + 1, sleeveY + 1, sleeveW - 2, sleeveH - 2);
 
-  ctx.fillStyle = "#1B1714";
+  ctx.fillStyle = coverImage ? "#FFF8EE" : "#1B1714";
   ctx.textAlign = "left";
   ctx.font = `700 68px ${serif}`;
   ctx.fillText("SIDE B", sleeveX + 72, sleeveY + 268);
   ctx.font = "500 20px 'IBM Plex Mono', monospace";
-  ctx.fillStyle = "#5b5148";
+  ctx.fillStyle = coverImage ? "rgba(239,230,213,0.86)" : "#5b5148";
   const pressingLabel =
     lang === "zh" ? `编号 #${result.pressing_no}` : `PRESSING #${result.pressing_no}`;
   ctx.fillText(pressingLabel, sleeveX + 74, sleeveY + 308);
-  ctx.fillStyle = "#1B1714";
+  ctx.fillStyle = coverImage ? "rgba(239,230,213,0.86)" : "#1B1714";
   ctx.fillRect(sleeveX + 74, sleeveY + 328, 118, 2);
 
-  ctx.fillStyle = "#5b5148";
+  ctx.fillStyle = coverImage ? "rgba(239,230,213,0.9)" : "#5b5148";
   ctx.font = `500 18px ${sans}`;
   const sleeveAlbum = album.length > 28 ? `${album.slice(0, 27)}…` : album;
   ctx.fillText(sleeveAlbum, sleeveX + 74, sleeveY + 368);
@@ -414,7 +472,7 @@ export async function renderPoster(options: {
   ctx.font = `600 44px ${serif}`;
   cursorY = drawWrapped(ctx, persona, 64, cursorY, 952, 50, 2);
 
-  ctx.fillStyle = result.accent_color;
+  ctx.fillStyle = posterInk(result.accent_color);
   ctx.font = `500 20px ${lang === "zh" ? sans : "'IBM Plex Mono', monospace"}`;
   cursorY = drawWrapped(ctx, album, 64, cursorY + 8, 952, 28, 2) + 10;
 
@@ -438,21 +496,23 @@ export async function renderPoster(options: {
   ctx.font = `400 24px ${sans}`;
   cursorY = drawWrapped(ctx, review, 64, cursorY, 952, 34, 4) + 18;
 
-  ctx.fillStyle = "#8d8174";
-  ctx.font = "500 15px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
-  ctx.fillText(t.posterSongs, 64, cursorY);
-
   const hostMark = fitPosterHost(ctx, window.location.host);
-  const songMaxWidth = Math.min(
-    700,
-    BRAND_RIGHT - hostMark.width - SONG_BRAND_GAP - SONG_LEFT,
-  );
-
+  const colW = 430;
+  const leftX = 64;
+  const rightX = 548;
+  ctx.fillStyle = "#D9A441";
+  ctx.font = "500 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.fillText(t.posterSideA, leftX, cursorY);
+  ctx.fillText(t.posterSideB, rightX, cursorY);
   ctx.fillStyle = "#EFE6D5";
-  ctx.font = `400 20px ${sans}`;
+  ctx.font = `400 18px ${sans}`;
   songs.forEach((song, index) => {
-    const line = `${index + 1}. ${song.title} — ${song.artist}`;
-    ctx.fillText(clipToWidth(ctx, line, songMaxWidth), SONG_LEFT, cursorY + 32 + index * 28);
+    const line = `${String(index + 1).padStart(2, "0")}  ${song.title} — ${song.artist}`;
+    ctx.fillText(clipToWidth(ctx, line, colW), leftX, cursorY + 28 + index * 24);
+  });
+  result.hidden_gems.forEach((gem, index) => {
+    const line = `${String(index + 4).padStart(2, "0")}  ${gem.title} — ${gem.artist}`;
+    ctx.fillText(clipToWidth(ctx, line, colW), rightX, cursorY + 28 + index * 24);
   });
 
   ctx.fillStyle = "#D9A441";
@@ -555,6 +615,7 @@ export async function renderSplitPoster(options: {
   nameB: string;
   accentA: string;
   lang: Lang;
+  coverImage?: string | null;
 }): Promise<Blob> {
   await document.fonts.ready;
 
@@ -564,7 +625,7 @@ export async function renderSplitPoster(options: {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable");
 
-  const { result, songsA, songsB, nameA, nameB, accentA, lang } = options;
+  const { result, songsA, songsB, nameA, nameB, accentA, lang, coverImage } = options;
   const t = copy[lang];
   const relation = relationTitle(result, lang);
   const album = splitAlbumTitle(result, lang);
@@ -588,7 +649,31 @@ export async function renderSplitPoster(options: {
   ctx.font = `500 22px ${sans}`;
   ctx.fillText(clipToWidth(ctx, `${nameA}  ×  ${nameB}`, 920), SIZE / 2, 92);
 
-  drawSplitVinyl(ctx, SIZE / 2, 318, 196, accentA, result.accent_color, result.compatibility_score);
+  if (coverImage) {
+    const sleeveX = 318;
+    const sleeveY = 118;
+    const sleeveS = 280;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.42)";
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = "#EFE6D5";
+    ctx.fillRect(sleeveX, sleeveY, sleeveS, sleeveS);
+    ctx.restore();
+    try {
+      await drawCoverImage(ctx, coverImage, sleeveX, sleeveY, sleeveS, sleeveS);
+      ctx.fillStyle = "rgba(18,16,14,0.28)";
+      ctx.fillRect(sleeveX, sleeveY, sleeveS, sleeveS);
+    } catch {
+      paintPaper(ctx, sleeveX, sleeveY, sleeveS, sleeveS);
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sleeveX + 1, sleeveY + 1, sleeveS - 2, sleeveS - 2);
+    drawSplitVinyl(ctx, SIZE / 2 + 168, 318, 168, accentA, result.accent_color, result.compatibility_score);
+  } else {
+    drawSplitVinyl(ctx, SIZE / 2, 318, 196, accentA, result.accent_color, result.compatibility_score);
+  }
 
   ctx.fillStyle = "#EFE6D5";
   ctx.font = `600 48px ${serif}`;
@@ -598,7 +683,7 @@ export async function renderSplitPoster(options: {
   });
 
   let cursorY = 560 + Math.max(relationLines.length, 1) * 52 + 8;
-  ctx.fillStyle = result.accent_color;
+  ctx.fillStyle = posterInk(result.accent_color);
   ctx.font = `500 22px ${sans}`;
   ctx.fillText(clipToWidth(ctx, album, 920), SIZE / 2, cursorY);
   cursorY += 32;
@@ -628,13 +713,25 @@ export async function renderSplitPoster(options: {
   ctx.fillStyle = "#EFE6D5";
   ctx.font = `400 18px ${sans}`;
   songsA.forEach((song, index) => {
-    const line = `${index + 1}. ${song.title} — ${song.artist}`;
+    const line = `${String(index + 1).padStart(2, "0")}  ${song.title} — ${song.artist}`;
     ctx.fillText(clipToWidth(ctx, line, colW), leftX, cursorY + 30 + index * 26);
   });
   songsB.forEach((song, index) => {
-    const line = `${index + 1}. ${song.title} — ${song.artist}`;
+    const line = `${String(index + 4).padStart(2, "0")}  ${song.title} — ${song.artist}`;
     ctx.fillText(clipToWidth(ctx, line, colW), rightX, cursorY + 30 + index * 26);
   });
+  if (result.shared_gems.length > 0) {
+    const hiddenY = cursorY + 30 + 3 * 26 + 18;
+    ctx.fillStyle = "#D9A441";
+    ctx.font = "500 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+    ctx.fillText(t.posterHidden, leftX, hiddenY);
+    ctx.fillStyle = "#EFE6D5";
+    ctx.font = `400 18px ${sans}`;
+    result.shared_gems.forEach((gem, index) => {
+      const line = `${String(index + 7).padStart(2, "0")}  ${gem.title} — ${gem.artist}`;
+      ctx.fillText(clipToWidth(ctx, line, 860), leftX, hiddenY + 26 + index * 24);
+    });
+  }
 
   const hostMark = fitPosterHost(ctx, window.location.host);
   ctx.fillStyle = "#D9A441";

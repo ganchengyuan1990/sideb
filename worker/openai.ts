@@ -1,5 +1,6 @@
 import {
   ACCENT_COLORS,
+  isPressAccent,
   type AccentColor,
   type HiddenGem,
   type PressRequest,
@@ -94,7 +95,7 @@ function wordCount(text: string): number {
 }
 
 function isAccent(value: string): value is AccentColor {
-  return (ACCENT_COLORS as readonly string[]).includes(value);
+  return isPressAccent(value);
 }
 
 function clip(text: string, max: number): string {
@@ -216,10 +217,10 @@ function systemPrompt(tone: PressRequest["tone"]): string {
     "- accent_color: one of #C86D2D, #2E6F5E, #D9A441, #8E3B46.",
     "- review_en: 40–65 words.",
     "- review_zh: 60–95 Chinese characters.",
-    "- hidden_gems: exactly 3 REAL songs. Each title MUST be accurately attributed to the artist who actually recorded it. Never invent a title, never swap artists, never credit a cover or a different singer.",
-    "- Hidden gems must be genuinely deeper cuts, B-sides, album tracks, or cult records that fit the vibe of the 3 inputs. Do NOT recommend the input songs. Do NOT recommend the artist's top-3 most famous mainstream hits.",
+    "- hidden_gems: exactly 3 REAL songs pressed as Side B tracks 04, 05, and 06. Each title MUST be accurately attributed to the artist who actually recorded it. Never invent a title, never swap artists, never credit a cover or a different singer.",
+    "- Hidden gems must be genuinely deeper cuts, B-sides, album tracks, or cult records that fit the vibe of the 3 Side A inputs. Do NOT recommend the input songs. Do NOT recommend the artist's top-3 most famous mainstream hits.",
     "- If you are not certain a track exists with that exact title and artist, pick a different real track you know exists.",
-    "- Each gem needs why_en (one sentence tied to the inputs) and why_zh (short Chinese reason).",
+    "- Each gem needs why_en and why_zh that explicitly echo or answer one specific Side A track or its mood, as if the clerk flipped the record after hearing that song. Name or clearly nod to that Side A title or artist. Do not write a generic recommendation that could fit any playlist.",
   ].join("\n");
 }
 
