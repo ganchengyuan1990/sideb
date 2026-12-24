@@ -3,6 +3,13 @@ import { albumTitle, genreTags, personaTitle, reviewText } from "./display";
 import { copy, type Lang } from "./i18n";
 
 const SIZE = 1080;
+const BRAND_RIGHT = 1016;
+const BRAND_MAX_WIDTH = 420;
+const SONG_LEFT = 64;
+const SONG_BRAND_GAP = 28;
+const X_LIMIT = 280;
+const X_URL_WEIGHT = 23;
+const X_COMFORT_LIMIT = 260;
 
 const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
 const NO_LINE_START = /^[，。、！？；：,.!?;:）)」』】》〉…—～·]/;
@@ -209,6 +216,99 @@ function drawVinyl(
   ctx.restore();
 }
 
+function clipToWidth(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let clipped = text;
+  while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+    clipped = clipped.slice(0, -1);
+  }
+  return `${clipped}…`;
+}
+
+function fitPosterHost(
+  ctx: CanvasRenderingContext2D,
+  host: string,
+): { text: string; size: number; width: number } {
+  for (let size = 14; size >= 10; size -= 1) {
+    ctx.font = `400 ${size}px 'IBM Plex Mono', 'Noto Sans SC', sans-serif`;
+    const width = ctx.measureText(host).width;
+    if (width <= BRAND_MAX_WIDTH) return { text: host, size, width };
+  }
+
+  ctx.font = "400 10px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  const text = clipToWidth(ctx, host, BRAND_MAX_WIDTH);
+  return { text, size: 10, width: ctx.measureText(text).width };
+}
+
+function xCharWeight(code: number): number {
+  if (
+    code <= 4351 ||
+    (code >= 8192 && code <= 8205) ||
+    (code >= 8208 && code <= 8223) ||
+    (code >= 8242 && code <= 8247)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+function xWeightedLength(text: string): number {
+  let total = 0;
+  for (const char of text) {
+    total += xCharWeight(char.codePointAt(0) ?? 0);
+  }
+  return total;
+}
+
+function ellipsizeWeighted(text: string, maxWeight: number): string {
+  if (xWeightedLength(text) <= maxWeight) return text;
+  const ellipsis = "…";
+  const budget = Math.max(0, maxWeight - xWeightedLength(ellipsis));
+  let clipped = "";
+  let used = 0;
+  for (const char of text) {
+    const next = used + xCharWeight(char.codePointAt(0) ?? 0);
+    if (next > budget) break;
+    clipped += char;
+    used = next;
+  }
+  return `${clipped.trimEnd()}${ellipsis}`;
+}
+
+function fitShareText(lead: string, persona: string, album: string, pressing: string): string {
+  const compose = (nextPersona: string, nextAlbum: string) =>
+    `${lead}: ${nextPersona} — "${nextAlbum}" (${pressing}). #SideB`;
+
+  const budget = X_COMFORT_LIMIT - 1 - X_URL_WEIGHT;
+  let nextPersona = persona;
+  let nextAlbum = album;
+  let text = compose(nextPersona, nextAlbum);
+  if (xWeightedLength(text) <= budget) return text;
+
+  const albumOver = xWeightedLength(text) - budget;
+  nextAlbum = ellipsizeWeighted(album, Math.max(8, xWeightedLength(album) - albumOver));
+  text = compose(nextPersona, nextAlbum);
+  if (xWeightedLength(text) <= budget) return text;
+
+  const personaOver = xWeightedLength(text) - budget;
+  nextPersona = ellipsizeWeighted(persona, Math.max(8, xWeightedLength(persona) - personaOver));
+  text = compose(nextPersona, nextAlbum);
+  if (xWeightedLength(text) <= budget && xWeightedLength(text) + 1 + X_URL_WEIGHT <= X_LIMIT) {
+    return text;
+  }
+
+  return ellipsizeWeighted(text, budget);
+}
+
+function openShareIntent(intentUrl: string) {
+  const popup = window.open(intentUrl, "_blank");
+  if (popup) {
+    popup.opener = null;
+    return;
+  }
+  window.location.assign(intentUrl);
+}
+
 function paintPaper(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   ctx.save();
   ctx.beginPath();
@@ -341,23 +441,28 @@ export async function renderPoster(options: {
   ctx.font = "500 15px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
   ctx.fillText(t.posterSongs, 64, cursorY);
 
+  const hostMark = fitPosterHost(ctx, window.location.host);
+  const songMaxWidth = Math.min(
+    700,
+    BRAND_RIGHT - hostMark.width - SONG_BRAND_GAP - SONG_LEFT,
+  );
+
   ctx.fillStyle = "#EFE6D5";
   ctx.font = `400 20px ${sans}`;
   songs.forEach((song, index) => {
     const line = `${index + 1}. ${song.title} — ${song.artist}`;
-    const clipped =
-      ctx.measureText(line).width > 700 ? `${line.slice(0, 42)}…` : line;
-    ctx.fillText(clipped, 64, cursorY + 32 + index * 28);
+    ctx.fillText(clipToWidth(ctx, line, songMaxWidth), SONG_LEFT, cursorY + 32 + index * 28);
   });
 
   ctx.fillStyle = "#D9A441";
   ctx.font = "600 26px 'Cormorant Garamond', serif";
   ctx.textAlign = "right";
-  ctx.fillText("SideB", 1016, 1008);
+  ctx.fillText("SideB", BRAND_RIGHT, 1008);
   ctx.fillStyle = "#8d8174";
   ctx.font = "400 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
-  ctx.fillText(t.posterStamp, 1016, 1032);
-  ctx.fillText("sideb.tokyo", 1016, 1052);
+  ctx.fillText(t.posterStamp, BRAND_RIGHT, 1032);
+  ctx.font = `400 ${hostMark.size}px 'IBM Plex Mono', 'Noto Sans SC', sans-serif`;
+  ctx.fillText(hostMark.text, BRAND_RIGHT, 1052);
   ctx.textAlign = "left";
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -376,12 +481,19 @@ export function downloadPoster(blob: Blob, pressingNo: string) {
   URL.revokeObjectURL(url);
 }
 
-export function shareOnX(result: PressResult, lang: Lang) {
+function shareIntentUrl(result: PressResult, lang: Lang): string {
   const t = copy[lang];
   const persona = personaTitle(result, lang);
   const album = albumTitle(result, lang);
   const pressing = lang === "zh" ? `编号 #${result.pressing_no}` : `Pressing #${result.pressing_no}`;
-  const text = `${t.shareLead}: ${persona} — "${album}" (${pressing}). #SideB`;
-  const url = `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
-  window.open(url, "_blank", "noopener,noreferrer");
+  const text = fitShareText(t.shareLead, persona, album, pressing);
+  const params = new URLSearchParams({
+    text,
+    url: window.location.origin,
+  });
+  return `https://x.com/intent/post?${params.toString()}`;
+}
+
+export function shareOnX(result: PressResult, lang: Lang) {
+  openShareIntent(shareIntentUrl(result, lang));
 }
