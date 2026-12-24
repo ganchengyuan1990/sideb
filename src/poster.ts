@@ -1,5 +1,6 @@
 import type { PressResult, SongInput } from "../shared/press";
-import { albumTitle, genreTags, personaTitle, reviewText } from "./display";
+import type { SplitResult } from "../shared/split";
+import { albumTitle, genreTags, personaTitle, relationTitle, reviewText, splitAlbumTitle, splitHook } from "./display";
 import { copy, type Lang } from "./i18n";
 
 const SIZE = 1080;
@@ -496,4 +497,192 @@ function shareIntentUrl(result: PressResult, lang: Lang): string {
 
 export function shareOnX(result: PressResult, lang: Lang) {
   openShareIntent(shareIntentUrl(result, lang));
+}
+
+function drawSplitVinyl(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  accentA: string,
+  accentB: string,
+  score: number,
+) {
+  drawVinyl(ctx, cx, cy, radius, accentB);
+
+  const labelR = radius * 0.31;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = accentA;
+  ctx.fillRect(cx - labelR, cy - labelR, labelR, labelR * 2);
+  ctx.fillStyle = accentB;
+  ctx.fillRect(cx, cy - labelR, labelR, labelR * 2);
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, labelR, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(27,23,20,0.28)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = "#EFE6D5";
+  ctx.font = "700 42px 'Cormorant Garamond', serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`${score}%`, cx, cy + 8);
+  ctx.font = "500 11px 'IBM Plex Mono', monospace";
+  ctx.fillText("A", cx - labelR * 0.48, cy + labelR * 0.62);
+  ctx.fillText("B", cx + labelR * 0.48, cy + labelR * 0.62);
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.fillStyle = "#0c0b0a";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(239,230,213,0.18)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.textAlign = "left";
+}
+
+export async function renderSplitPoster(options: {
+  result: SplitResult;
+  songsA: SongInput[];
+  songsB: SongInput[];
+  nameA: string;
+  nameB: string;
+  accentA: string;
+  lang: Lang;
+}): Promise<Blob> {
+  await document.fonts.ready;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is unavailable");
+
+  const { result, songsA, songsB, nameA, nameB, accentA, lang } = options;
+  const t = copy[lang];
+  const relation = relationTitle(result, lang);
+  const album = splitAlbumTitle(result, lang);
+  const hook = splitHook(result, lang);
+  const serif = lang === "zh" ? "'Noto Serif SC', 'Noto Serif JP', serif" : "'Cormorant Garamond', serif";
+  const sans = lang === "zh" ? "'Noto Sans SC', 'Noto Serif JP', sans-serif" : "Outfit, sans-serif";
+
+  ctx.fillStyle = "#12100E";
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.fillStyle = "rgba(239,230,213,0.035)";
+  for (let i = 0; i < 1800; i += 1) {
+    ctx.fillRect(Math.random() * SIZE, Math.random() * SIZE, 1.2, 1.2);
+  }
+  paintPaper(ctx, 0, 0, SIZE, SIZE);
+
+  ctx.fillStyle = "#D9A441";
+  ctx.font = "500 18px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(t.splitPosterHeader, SIZE / 2, 58);
+  ctx.fillStyle = "#EFE6D5";
+  ctx.font = `500 22px ${sans}`;
+  ctx.fillText(clipToWidth(ctx, `${nameA}  ×  ${nameB}`, 920), SIZE / 2, 92);
+
+  drawSplitVinyl(ctx, SIZE / 2, 318, 196, accentA, result.accent_color, result.compatibility_score);
+
+  ctx.fillStyle = "#EFE6D5";
+  ctx.font = `600 48px ${serif}`;
+  const relationLines = wrapLines(ctx, relation, 920, 2);
+  relationLines.forEach((line, index) => {
+    ctx.fillText(line, SIZE / 2, 560 + index * 52);
+  });
+
+  let cursorY = 560 + Math.max(relationLines.length, 1) * 52 + 8;
+  ctx.fillStyle = result.accent_color;
+  ctx.font = `500 22px ${sans}`;
+  ctx.fillText(clipToWidth(ctx, album, 920), SIZE / 2, cursorY);
+  cursorY += 32;
+  ctx.fillStyle = "#8d8174";
+  ctx.font = "500 16px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  const pressingLabel = lang === "zh" ? `编号 #${result.pressing_no}` : `PRESSING #${result.pressing_no}`;
+  ctx.fillText(pressingLabel, SIZE / 2, cursorY);
+
+  cursorY += 42;
+  ctx.fillStyle = "#d8cbb8";
+  ctx.font = `italic 500 24px ${serif}`;
+  const quote = `"${hook}"`;
+  const quoteLines = wrapLines(ctx, quote, 860, 2);
+  quoteLines.forEach((line, index) => {
+    ctx.fillText(line, SIZE / 2, cursorY + index * 32);
+  });
+  cursorY += Math.max(quoteLines.length, 1) * 32 + 28;
+
+  ctx.textAlign = "left";
+  const colW = 430;
+  const leftX = 72;
+  const rightX = 578;
+  ctx.fillStyle = "#D9A441";
+  ctx.font = "500 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.fillText(t.sideA, leftX, cursorY);
+  ctx.fillText(t.sideB, rightX, cursorY);
+  ctx.fillStyle = "#EFE6D5";
+  ctx.font = `400 18px ${sans}`;
+  songsA.forEach((song, index) => {
+    const line = `${index + 1}. ${song.title} — ${song.artist}`;
+    ctx.fillText(clipToWidth(ctx, line, colW), leftX, cursorY + 30 + index * 26);
+  });
+  songsB.forEach((song, index) => {
+    const line = `${index + 1}. ${song.title} — ${song.artist}`;
+    ctx.fillText(clipToWidth(ctx, line, colW), rightX, cursorY + 30 + index * 26);
+  });
+
+  const hostMark = fitPosterHost(ctx, window.location.host);
+  ctx.fillStyle = "#D9A441";
+  ctx.font = "600 26px 'Cormorant Garamond', serif";
+  ctx.textAlign = "right";
+  ctx.fillText("SideB", BRAND_RIGHT, 1008);
+  ctx.fillStyle = "#8d8174";
+  ctx.font = "400 14px 'IBM Plex Mono', 'Noto Sans SC', sans-serif";
+  ctx.fillText(t.posterStamp, BRAND_RIGHT, 1032);
+  ctx.font = `400 ${hostMark.size}px 'IBM Plex Mono', 'Noto Sans SC', sans-serif`;
+  ctx.fillText(hostMark.text, BRAND_RIGHT, 1052);
+  ctx.textAlign = "left";
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("Could not export poster");
+  return blob;
+}
+
+function fitSplitShareText(score: number, relation: string, hook: string): string {
+  const compose = (nextRelation: string, nextHook: string) =>
+    `Side A × Side B: ${score}% · ${nextRelation} — "${nextHook}"`;
+
+  const budget = X_COMFORT_LIMIT - 1 - X_URL_WEIGHT;
+  let nextRelation = relation;
+  let nextHook = hook;
+  let text = compose(nextRelation, nextHook);
+  if (xWeightedLength(text) <= budget) return text;
+
+  const hookOver = xWeightedLength(text) - budget;
+  nextHook = ellipsizeWeighted(hook, Math.max(8, xWeightedLength(hook) - hookOver));
+  text = compose(nextRelation, nextHook);
+  if (xWeightedLength(text) <= budget) return text;
+
+  const relationOver = xWeightedLength(text) - budget;
+  nextRelation = ellipsizeWeighted(relation, Math.max(8, xWeightedLength(relation) - relationOver));
+  text = compose(nextRelation, nextHook);
+  if (xWeightedLength(text) <= budget && xWeightedLength(text) + 1 + X_URL_WEIGHT <= X_LIMIT) {
+    return text;
+  }
+  return ellipsizeWeighted(text, budget);
+}
+
+export function shareSplitOnX(result: SplitResult, lang: Lang, url = window.location.href) {
+  const text = fitSplitShareText(
+    result.compatibility_score,
+    relationTitle(result, lang),
+    splitHook(result, lang),
+  );
+  const params = new URLSearchParams({ text, url });
+  openShareIntent(`https://x.com/intent/post?${params.toString()}`);
 }

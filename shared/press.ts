@@ -1,3 +1,5 @@
+import type { SplitResult } from "./split";
+
 export const ACCENT_COLORS = ["#C86D2D", "#2E6F5E", "#D9A441", "#8E3B46"] as const;
 export type AccentColor = (typeof ACCENT_COLORS)[number];
 
@@ -44,6 +46,16 @@ export interface ShelfItem {
   tone: Tone;
   songs: SongInput[];
   result: PressResult;
+  /** Optional for records saved before V2. Missing kind is treated as solo. */
+  kind?: "solo" | "split";
+  songsB?: SongInput[];
+  nameA?: string;
+  nameB?: string;
+  partnerName?: string;
+  compatibility?: number;
+  splitResult?: SplitResult;
+  payloadA?: string;
+  payloadB?: string;
 }
 
 export type PreviewLang = "en" | "zh";
