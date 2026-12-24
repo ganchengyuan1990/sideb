@@ -1,4 +1,6 @@
 import type { PressRequest, PressResult, PreviewLang, PreviewResponse } from "../shared/press";
+import { lookupItunesPreview } from "../shared/preview-lookup";
+import { normalizePreviewField } from "../shared/preview-match";
 
 export async function pressVinyl(payload: PressRequest): Promise<PressResult> {
   const response = await fetch("/api/press", {
@@ -26,6 +28,34 @@ function previewKey(title: string, artist: string, lang: PreviewLang): string {
   return `${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}|${lang}`;
 }
 
+function asPreviewHit(data: PreviewResponse | null): PreviewResponse | null {
+  if (!data || data.found !== true || !data.previewUrl) return null;
+  return data;
+}
+
+async function fetchWorkerPreview(
+  title: string,
+  artist: string,
+  lang: PreviewLang,
+): Promise<PreviewResponse | null> {
+  const params = new URLSearchParams({
+    title: title.trim(),
+    artist: artist.trim(),
+    lang,
+  });
+  const response = await fetch(`/api/preview?${params.toString()}`);
+  const data = (await response.json().catch(() => null)) as PreviewResponse | null;
+  return asPreviewHit(data);
+}
+
+async function fetchBrowserPreview(title: string, artist: string): Promise<PreviewResponse> {
+  const lookup = await lookupItunesPreview(normalizePreviewField(title), normalizePreviewField(artist), {
+    timeoutMs: 5000,
+    headers: { Accept: "application/json, text/javascript" },
+  });
+  return lookup.result;
+}
+
 export async function fetchPreview(
   title: string,
   artist: string,
@@ -37,17 +67,14 @@ export async function fetchPreview(
 
   const request = (async () => {
     try {
-      const params = new URLSearchParams({
-        title: title.trim(),
-        artist: artist.trim(),
-        lang,
-      });
-      const response = await fetch(`/api/preview?${params.toString()}`);
-      const data = (await response.json().catch(() => null)) as PreviewResponse | null;
-      if (!data || data.found !== true || !data.previewUrl) {
-        return { found: false } as const;
-      }
-      return data;
+      const workerHit = await fetchWorkerPreview(title, artist, lang);
+      if (workerHit) return workerHit;
+    } catch {
+      // Fall through to a direct iTunes lookup from the browser.
+    }
+
+    try {
+      return await fetchBrowserPreview(title, artist);
     } catch {
       return { found: false } as const;
     }

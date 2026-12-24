@@ -1,12 +1,16 @@
+import { foldHan } from "./han-fold.ts";
+
 export type Storefront = "JP" | "US" | "HK" | "TW";
 
 export interface ItunesTrack {
+  wrapperType?: string;
   previewUrl?: string;
   artworkUrl100?: string;
   trackViewUrl?: string;
   trackName?: string;
   artistName?: string;
   collectionName?: string;
+  artistId?: number;
 }
 
 const KANA_RE = /[\u3040-\u309f\u30a0-\u30ff]/;
@@ -29,7 +33,7 @@ export function normalizePreviewField(value: string): string {
 }
 
 export function previewCacheMaterial(title: string, artist: string, lang: string): string {
-  return `${title.toLowerCase()}|${artist.toLowerCase()}|${lang}`;
+  return `v2|${title.toLowerCase()}|${artist.toLowerCase()}|${lang}`;
 }
 
 function stripBracketedSuffixes(value: string): string {
@@ -49,12 +53,14 @@ function stripBracketedSuffixes(value: string): string {
 }
 
 export function normalizeForCompare(value: string): string {
-  return stripBracketedSuffixes(value)
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return foldHan(
+    stripBracketedSuffixes(value)
+      .toLowerCase()
+      .replace(/['’]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
 }
 
 function diceCoefficient(left: string, right: string): number {
@@ -185,7 +191,7 @@ export function pickBestPreview(
 ): ScoredPreview | null {
   let best: ScoredPreview | null = null;
 
-  for (const track of results.slice(0, 5)) {
+  for (const track of results) {
     if (!isHttpsUrl(track.previewUrl) || !track.trackName || !track.artistName) continue;
     if (hasBannedVariant(track.trackName, track.collectionName ?? "", title)) continue;
 
