@@ -95,4 +95,4 @@ The Worker returns persona titles in English and Chinese, fictional album titles
 
 `GET /api/preview?title=<song>&artist=<artist>&lang=en|zh`
 
-Looks up a 30-second preview through the iTunes Search API. Japanese queries try the JP then US storefronts, Hanzi queries try HK then TW, and other queries try US then JP. Hits return `{ found: true, previewUrl, artworkUrl, trackViewUrl, trackName, artistName, country }`. Misses, timeouts, and invalid params return `{ found: false }`.
+Looks up a 30-second preview through the iTunes Search API. Japanese queries try the JP then US storefronts, Hanzi queries try HK then TW, and other queries try US then JP. If a storefront search only returns covers, SideB falls back to the artist's catalog. Hits return `{ found: true, previewUrl, artworkUrl, trackViewUrl, trackName, artistName, country }`. Misses, timeouts, and invalid params return `{ found: false }`. The browser also retries the same iTunes lookup directly if `/api/preview` misses, so previews still work when Apple blocks a Worker egress IP.

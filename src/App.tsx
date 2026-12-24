@@ -586,6 +586,27 @@ function ResultPanel({
                 </div>
               ) : null}
               <div className="gem-actions">
+                {hit ? (
+                  <button
+                    className={`gem-preview-btn${playing ? " is-playing" : ""}`}
+                    type="button"
+                    onClick={() => {
+                      unlockAudio();
+                      player.toggle({
+                        id,
+                        title: gem.title,
+                        artist: gem.artist,
+                        previewUrl: hit.previewUrl,
+                        artworkUrl: hit.artworkUrl,
+                        trackViewUrl: hit.trackViewUrl,
+                      });
+                    }}
+                  >
+                    {playing ? labels.pause : labels.play}
+                  </button>
+                ) : preview === "loading" ? (
+                  <span className="gem-preview-btn is-loading">{labels.previewLoading}</span>
+                ) : null}
                 <a href={gem.spotify_url} target="_blank" rel="noreferrer">
                   {labels.spotify}
                 </a>

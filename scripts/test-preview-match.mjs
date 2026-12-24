@@ -2,7 +2,9 @@ import {
   pickBestPreview,
   storefrontsForQuery,
   upgradeArtworkUrl,
-} from "../worker/preview-match.ts";
+} from "../shared/preview-match.ts";
+import { foldHan } from "../shared/han-fold.ts";
+import { lookupItunesPreview } from "../shared/preview-lookup.ts";
 
 function assert(condition, message) {
   if (!condition) {
@@ -111,6 +113,70 @@ assert(liveRequested?.trackName.includes("Live"), "requested live titles should 
 assert(
   upgradeArtworkUrl("https://example.com/100x100bb.jpg") === "https://example.com/600x600bb.jpg",
   "artwork should upgrade to 600x600bb",
+);
+
+assert(foldHan("特別的人") === "特别的人", "traditional titles should fold to simplified");
+
+const plasticLoveCatalog = pickBestPreview(
+  [
+    {
+      previewUrl: "https://example.com/plastic-karaoke.m4a",
+      artworkUrl100: "https://example.com/100x100bb.jpg",
+      trackViewUrl: "https://music.apple.com/us/album/plastic-karaoke",
+      trackName: "Plastic Love (Karaoke)",
+      artistName: "Mariya Takeuchi",
+    },
+    {
+      previewUrl: "https://example.com/plastic-love.m4a",
+      artworkUrl100: "https://example.com/100x100bb.jpg",
+      trackViewUrl: "https://music.apple.com/us/album/plastic-love",
+      trackName: "Plastic Love",
+      artistName: "Mariya Takeuchi",
+    },
+  ],
+  "Plastic Love",
+  "Mariya Takeuchi",
+);
+assert(
+  plasticLoveCatalog?.trackName === "Plastic Love",
+  `expected original Plastic Love, got ${plasticLoveCatalog?.trackName}`,
+);
+
+const simplifiedChinese = pickBestPreview(
+  [
+    {
+      previewUrl: "https://example.com/special.m4a",
+      artworkUrl100: "https://example.com/100x100bb.jpg",
+      trackViewUrl: "https://music.apple.com/hk/album/special",
+      trackName: "特別的人",
+      artistName: "方大同",
+    },
+    {
+      previewUrl: "https://example.com/cover.m4a",
+      trackViewUrl: "https://music.apple.com/hk/album/cover",
+      trackName: "特別的人",
+      artistName: "李瑩小熊",
+    },
+  ],
+  "特别的人",
+  "方大同",
+);
+assert(
+  simplifiedChinese?.trackName === "特別的人" && simplifiedChinese.artistName === "方大同",
+  "simplified queries should match traditional iTunes titles",
+);
+
+const plasticLoveLookup = await lookupItunesPreview("Plastic Love", "Mariya Takeuchi");
+assert(
+  plasticLoveLookup.result.found === true &&
+    plasticLoveLookup.result.artistName.toLowerCase().includes("takeuchi"),
+  `Plastic Love / Mariya Takeuchi should resolve, got ${JSON.stringify(plasticLoveLookup.result)}`,
+);
+
+const specialLookup = await lookupItunesPreview("特别的人", "方大同");
+assert(
+  specialLookup.result.found === true && specialLookup.result.artistName.includes("方大同"),
+  `特别的人 / 方大同 should resolve, got ${JSON.stringify(specialLookup.result)}`,
 );
 
 console.log("preview-match tests passed");
