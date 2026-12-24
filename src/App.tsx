@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { HiddenGem, PressResult, PreviewResponse, ShelfItem, SongInput, Tone } from "../shared/press";
+import type {
+  AccentColor,
+  HiddenGem,
+  PressResult,
+  PreviewResponse,
+  ShelfItem,
+  SleeveOriginal,
+  SongInput,
+  Tone,
+} from "../shared/press";
+import { isSleeveAccent } from "../shared/press";
 import {
   codeToTone,
   displayNickname,
@@ -33,6 +43,7 @@ import {
   splitHook,
   splitReviewText,
 } from "./display";
+import { CustomizeSleeve, type SleeveDraft } from "./customize";
 import { copy, fillCopy, type Lang } from "./i18n";
 import {
   clearHash,
@@ -48,7 +59,7 @@ import {
 import { formatClock, stopPlayback, usePlayer } from "./player";
 import { downloadPoster, renderPoster, renderSplitPoster, shareOnX, shareSplitOnX } from "./poster";
 import { PRESETS } from "./presets";
-import { addToShelf, loadShelf, removeFromShelf, shelfKind } from "./storage";
+import { addToShelf, loadShelf, removeFromShelf, shelfKind, updateShelfItem } from "./storage";
 
 const EMPTY_SONGS: SongInput[] = [
   { title: "", artist: "" },
@@ -70,6 +81,8 @@ function localizeError(error: string | null, lang: Lang): string | null {
   if (error === "needSongs") return t.needSongs;
   if (error.includes("OPENAI_API_KEY") || error.includes("pressing plant is offline")) return t.missingKey;
   if (error.includes("Too many pressings")) return t.rateLimited;
+  if (error.includes("Too many title sketches")) return t.titleRateLimited;
+  if (error.includes("Too many sleeve prints")) return t.coverRateLimited;
   return error === "Press failed" ? t.errorGeneric : error;
 }
 
@@ -81,23 +94,67 @@ function MiniRecord({
   accent,
   pressingNo,
   split,
+  coverImage,
 }: {
   accent: string;
   pressingNo: string;
   split?: boolean;
+  coverImage?: string;
 }) {
   return (
     <div className="mini-record" aria-hidden="true">
       <div className={`mini-vinyl${split ? " is-split" : ""}`} style={{ ["--accent" as string]: accent }}>
         <i />
       </div>
-      <div className="mini-sleeve">
+      <div className={`mini-sleeve${coverImage ? " has-cover" : ""}`}>
+        {coverImage ? <img src={coverImage} alt="" /> : null}
         <span>{split ? "A×B" : "B"}</span>
         <em>#{pressingNo}</em>
         <b style={{ background: accent }} />
       </div>
     </div>
   );
+}
+
+function asAccent(value: string, fallback: AccentColor = "#C86D2D"): AccentColor {
+  return isSleeveAccent(value) ? value : fallback;
+}
+
+function soloOriginal(result: PressResult): SleeveOriginal {
+  return {
+    album_title: result.album_title,
+    album_title_zh: result.album_title_zh,
+    persona_title: result.persona_title,
+    persona_title_zh: result.persona_title_zh,
+    accent_color: result.accent_color,
+  };
+}
+
+function splitOriginal(result: SplitResult): SleeveOriginal {
+  return {
+    album_title: result.album_title,
+    album_title_zh: result.album_title_zh,
+    persona_title: result.relation_title,
+    persona_title_zh: result.relation_title_zh,
+    accent_color: result.accent_color,
+    relation_title: result.relation_title,
+    relation_title_zh: result.relation_title_zh,
+  };
+}
+
+function songsAsPreviewTracks(songs: SongInput[]): HiddenGem[] {
+  return songs.map((song) => ({
+    title: song.title,
+    artist: song.artist,
+    why_en: "",
+    why_zh: "",
+    spotify_url: `https://open.spotify.com/search/${encodeURIComponent(`${song.title} ${song.artist}`)}`,
+    youtube_url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist}`)}`,
+  }));
+}
+
+function trackNumber(index: number): string {
+  return String(index).padStart(2, "0");
 }
 
 function useSoundPrefs(): SoundPrefs {
@@ -108,6 +165,7 @@ function useSoundPrefs(): SoundPrefs {
 
 function useGemPreviews(gems: HiddenGem[] | null, lang: Lang): Record<string, PreviewResponse | "loading"> {
   const [previews, setPreviews] = useState<Record<string, PreviewResponse | "loading">>({});
+  const previewKey = gems?.map((gem) => gemTrackId(gem)).join("|") ?? "";
 
   useEffect(() => {
     if (!gems || gems.length === 0) {
@@ -132,7 +190,7 @@ function useGemPreviews(gems: HiddenGem[] | null, lang: Lang): Record<string, Pr
     return () => {
       cancelled = true;
     };
-  }, [gems, lang]);
+  }, [previewKey, lang]);
 
   return previews;
 }
@@ -172,14 +230,25 @@ export default function App() {
   const [sideBName, setSideBName] = useState("");
   const [copied, setCopied] = useState(false);
   const [inviteSleeve, setInviteSleeve] = useState<PressResult | null>(null);
+  const [coverImage, setCoverImage] = useState<string | null>(null);
+  const [originalSleeve, setOriginalSleeve] = useState<SleeveOriginal | null>(null);
+  const [activeShelfId, setActiveShelfId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const splitMemory = useRef(new Map<string, SplitResult>());
   const player = usePlayer();
   const sound = useSoundPrefs();
   const inviteMode = route.kind === "invite";
   const splitMode = route.kind === "split";
-  const activeGems = splitResult?.shared_gems ?? result?.hidden_gems ?? null;
-  const previews = useGemPreviews(activeGems, lang);
+  const previewTracks = useMemo(() => {
+    if (splitResult) {
+      return [...songsAsPreviewTracks(songs), ...songsAsPreviewTracks(songsB), ...splitResult.shared_gems];
+    }
+    if (result) {
+      return [...songsAsPreviewTracks(songs), ...result.hidden_gems];
+    }
+    return null;
+  }, [result, splitResult, songs, songsB]);
+  const previews = useGemPreviews(previewTracks, lang);
 
   useEffect(() => {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -218,6 +287,9 @@ export default function App() {
     setNotice(t.inviteUnreadable);
     setResult(null);
     setSplitResult(null);
+    setCoverImage(null);
+    setOriginalSleeve(null);
+    setActiveShelfId(null);
     clearHash("replace");
   }, [route.kind, t.inviteUnreadable]);
 
@@ -239,6 +311,9 @@ export default function App() {
     setTone(codeToTone(route.inviteA.o));
     setResult(null);
     setSplitResult(null);
+    setCoverImage(null);
+    setOriginalSleeve(null);
+    setActiveShelfId(null);
     setError(null);
     setInviteOpen(false);
 
@@ -286,8 +361,16 @@ export default function App() {
     setError(null);
     setInviteOpen(false);
 
+    const saved = loadShelf().find(
+      (entry) =>
+        entry.kind === "split" && entry.payloadA === route.payloadA && entry.payloadB === route.payloadB,
+    );
+
     if (cached) {
-      setSplitResult(cached);
+      setSplitResult(saved?.splitResult ?? cached);
+      setActiveShelfId(saved?.id ?? null);
+      setOriginalSleeve(saved?.originalSleeve ?? splitOriginal(saved?.splitResult ?? cached));
+      setCoverImage(saved?.coverImage ?? null);
       return;
     }
 
@@ -337,7 +420,20 @@ export default function App() {
           payloadA: route.payloadA,
           payloadB: route.payloadB,
         };
-        setShelf(addToShelf(item));
+        const nextShelf = addToShelf({
+          ...item,
+          originalSleeve: splitOriginal(pressed),
+        });
+        setShelf(nextShelf);
+        const saved = nextShelf[0];
+        setActiveShelfId(saved?.id ?? null);
+        setOriginalSleeve(saved?.originalSleeve ?? splitOriginal(pressed));
+        if (saved?.splitResult) setSplitResult(saved.splitResult);
+        if (saved?.coverImage) {
+          setCoverImage(saved.coverImage);
+        } else {
+          setCoverImage(null);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : t.errorGeneric);
@@ -412,6 +508,9 @@ export default function App() {
         tone,
       });
       setResult(pressed);
+      const original = soloOriginal(pressed);
+      setOriginalSleeve(original);
+      setCoverImage(null);
       const item: ShelfItem = {
         id: crypto.randomUUID(),
         pressedAt: new Date().toISOString(),
@@ -419,8 +518,11 @@ export default function App() {
         kind: "solo",
         songs: trimmedSongs(songs),
         result: pressed,
+        originalSleeve: original,
       };
-      setShelf(addToShelf(item));
+      const nextShelf = addToShelf(item);
+      setShelf(nextShelf);
+      setActiveShelfId(nextShelf[0]?.id ?? item.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errorGeneric);
     } finally {
@@ -466,7 +568,7 @@ export default function App() {
     if (!result) return;
     setExporting(true);
     try {
-      const blob = await renderPoster({ result, songs, lang });
+      const blob = await renderPoster({ result, songs, lang, coverImage });
       downloadPoster(blob, result.pressing_no);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errorGeneric);
@@ -487,6 +589,7 @@ export default function App() {
         nameB,
         accentA,
         lang,
+        coverImage,
       });
       downloadPoster(blob, splitResult.pressing_no);
     } catch (err) {
@@ -540,6 +643,9 @@ export default function App() {
     stopPlayback();
     setResult(null);
     setSplitResult(null);
+    setCoverImage(null);
+    setOriginalSleeve(null);
+    setActiveShelfId(null);
     setError(null);
     setInviteOpen(false);
     setSongs(EMPTY_SONGS);
@@ -562,7 +668,101 @@ export default function App() {
     setSongs(item.songs);
     setTone(item.tone);
     setResult(item.result);
+    setOriginalSleeve(item.originalSleeve ?? soloOriginal(item.result));
+    setCoverImage(item.coverImage ?? null);
+    setActiveShelfId(item.id);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function persistSleeve(next: {
+    result?: PressResult;
+    splitResult?: SplitResult;
+    cover?: string | null;
+  }) {
+    if (!activeShelfId) return;
+    const patch: Partial<ShelfItem> = {};
+    if (next.result) patch.result = next.result;
+    if (next.splitResult) {
+      patch.splitResult = next.splitResult;
+      patch.result = {
+        persona_title: next.splitResult.relation_title,
+        persona_title_zh: next.splitResult.relation_title_zh,
+        album_title: next.splitResult.album_title,
+        album_title_zh: next.splitResult.album_title_zh,
+        pressing_no: next.splitResult.pressing_no,
+        genre_tags: next.splitResult.genre_tags,
+        genre_tags_zh: next.splitResult.genre_tags_zh,
+        accent_color: next.splitResult.accent_color,
+        review_en: next.splitResult.review_en,
+        review_zh: next.splitResult.review_zh,
+        hidden_gems: next.splitResult.shared_gems,
+      };
+    }
+    if (next.cover !== undefined) patch.coverImage = next.cover ?? undefined;
+    setShelf(updateShelfItem(activeShelfId, patch));
+  }
+
+  function applySoloDraft(draft: SleeveDraft) {
+    if (!result) return;
+    const next: PressResult = {
+      ...result,
+      album_title: draft.albumTitle,
+      album_title_zh: draft.albumTitleZh,
+      persona_title: draft.personaTitle,
+      persona_title_zh: draft.personaTitleZh,
+      accent_color: asAccent(draft.accent, result.accent_color),
+    };
+    setResult(next);
+    persistSleeve({ result: next });
+  }
+
+  function applySplitDraft(draft: SleeveDraft) {
+    if (!splitResult) return;
+    const next: SplitResult = {
+      ...splitResult,
+      album_title: draft.albumTitle,
+      album_title_zh: draft.albumTitleZh,
+      relation_title: draft.personaTitle,
+      relation_title_zh: draft.personaTitleZh,
+      accent_color: asAccent(draft.accent, splitResult.accent_color),
+    };
+    setSplitResult(next);
+    persistSleeve({ splitResult: next });
+  }
+
+  function applyCover(cover: { displayUrl: string; thumbUrl: string } | null) {
+    setCoverImage(cover?.displayUrl ?? null);
+    persistSleeve({ cover: cover?.thumbUrl ?? null });
+  }
+
+  function resetSoloSleeve() {
+    if (!result || !originalSleeve) return;
+    const next: PressResult = {
+      ...result,
+      album_title: originalSleeve.album_title,
+      album_title_zh: originalSleeve.album_title_zh,
+      persona_title: originalSleeve.persona_title,
+      persona_title_zh: originalSleeve.persona_title_zh,
+      accent_color: originalSleeve.accent_color,
+    };
+    setResult(next);
+    setCoverImage(null);
+    persistSleeve({ result: next, cover: null });
+  }
+
+  function resetSplitSleeve() {
+    if (!splitResult || !originalSleeve) return;
+    const next: SplitResult = {
+      ...splitResult,
+      album_title: originalSleeve.album_title,
+      album_title_zh: originalSleeve.album_title_zh || originalSleeve.album_title,
+      relation_title: originalSleeve.relation_title || originalSleeve.persona_title,
+      relation_title_zh: originalSleeve.relation_title_zh || originalSleeve.persona_title_zh,
+      accent_color: originalSleeve.accent_color,
+    };
+    setSplitResult(next);
+    setCoverImage(null);
+    persistSleeve({ splitResult: next, cover: null });
   }
 
   function toggleSound() {
@@ -656,7 +856,8 @@ export default function App() {
                 <span className="tonearm-arm" />
                 <span className="tonearm-head" />
               </div>
-              <div className={`sleeve${sleevePressed ? " is-pressed" : ""}`}>
+              <div className={`sleeve${sleevePressed ? " is-pressed" : ""}${coverImage ? " has-cover" : ""}`}>
+                {coverImage ? <img className="sleeve-cover" src={coverImage} alt="" /> : null}
                 <div className="sleeve-grain" />
                 <div className="sleeve-obi" aria-hidden="true">
                   <span className="obi-jp">{t.nightSign}</span>
@@ -739,6 +940,10 @@ export default function App() {
                   exporting={exporting}
                   previews={previews}
                   player={player}
+                  coverImage={coverImage}
+                  onDraft={applySplitDraft}
+                  onCover={applyCover}
+                  onReset={resetSplitSleeve}
                   onDownload={onDownloadSplit}
                   onShare={() => shareSplitOnX(splitResult, lang, window.location.href)}
                   onOwnSideA={resetHome}
@@ -882,12 +1087,19 @@ export default function App() {
                 exporting={exporting}
                 previews={previews}
                 player={player}
+                coverImage={coverImage}
+                onDraft={applySoloDraft}
+                onCover={applyCover}
+                onReset={resetSoloSleeve}
                 onDownload={onDownload}
                 onShare={() => shareOnX(result, lang)}
                 onInvite={() => setInviteOpen(true)}
                 onAgain={() => {
                   stopPlayback();
                   setResult(null);
+                  setCoverImage(null);
+                  setOriginalSleeve(null);
+                  setActiveShelfId(null);
                   setError(null);
                 }}
               />
@@ -910,6 +1122,7 @@ export default function App() {
                       accent={splitMeta?.accent_color ?? item.result.accent_color}
                       pressingNo={splitMeta?.pressing_no ?? item.result.pressing_no}
                       split={split}
+                      coverImage={item.coverImage}
                     />
                     <div>
                       <h3>
@@ -1035,12 +1248,16 @@ function GemList({
   labels,
   previews,
   player,
+  startIndex = 1,
+  showWhy = true,
 }: {
   gems: HiddenGem[];
   lang: Lang;
   labels: (typeof copy)[Lang];
   previews: Record<string, PreviewResponse | "loading">;
   player: ReturnType<typeof usePlayer>;
+  startIndex?: number;
+  showWhy?: boolean;
 }) {
   const anyPreview = gems.some((gem) => {
     const preview = previews[gemTrackId(gem)];
@@ -1050,17 +1267,19 @@ function GemList({
   return (
     <>
       <div className="gems">
-        {gems.map((gem) => {
+        {gems.map((gem, index) => {
           const id = gemTrackId(gem);
           const preview = previews[id];
           const hit = preview && preview !== "loading" && preview.found ? preview : null;
           const active = player.trackId === id;
           const playing = active && player.playing;
           const progress = active && player.duration > 0 ? Math.min(100, (player.currentTime / player.duration) * 100) : 0;
+          const why = lang === "zh" ? gem.why_zh : gem.why_en;
 
           return (
             <article className={`gem${active ? " is-active" : ""}`} key={id}>
               <div className="gem-head">
+                <span className="gem-index">{trackNumber(startIndex + index)}</span>
                 {hit ? (
                   <button
                     className={`gem-play${playing ? " is-playing" : ""}`}
@@ -1085,9 +1304,7 @@ function GemList({
                 ) : null}
                 <div className="gem-copy">
                   <h3>{gem.title}</h3>
-                  <p>
-                    {gem.artist} — {lang === "zh" ? gem.why_zh : gem.why_en}
-                  </p>
+                  <p>{showWhy && why ? `${gem.artist} — ${why}` : gem.artist}</p>
                 </div>
               </div>
               {active ? (
@@ -1155,6 +1372,10 @@ function ResultPanel({
   exporting,
   previews,
   player,
+  coverImage,
+  onDraft,
+  onCover,
+  onReset,
   onDownload,
   onShare,
   onInvite,
@@ -1171,6 +1392,10 @@ function ResultPanel({
   exporting: boolean;
   previews: Record<string, PreviewResponse | "loading">;
   player: ReturnType<typeof usePlayer>;
+  coverImage: string | null;
+  onDraft: (draft: SleeveDraft) => void;
+  onCover: (cover: { displayUrl: string; thumbUrl: string } | null) => void;
+  onReset: () => void;
   onDownload: () => void;
   onShare: () => void;
   onInvite: () => void;
@@ -1190,16 +1415,53 @@ function ResultPanel({
           </span>
         ))}
       </div>
+      <CustomizeSleeve
+        lang={lang}
+        labels={labels}
+        kind="solo"
+        songs={songs}
+        genreTags={genreTags(result, lang)}
+        draft={{
+          albumTitle: result.album_title,
+          albumTitleZh: result.album_title_zh || result.album_title,
+          personaTitle: result.persona_title,
+          personaTitleZh: result.persona_title_zh,
+          accent: result.accent_color,
+        }}
+        coverImage={coverImage}
+        onDraft={onDraft}
+        onCover={onCover}
+        onReset={onReset}
+      />
       <button className="primary press-btn invite-cta" type="button" onClick={onInvite}>
         {labels.inviteSomeone}
       </button>
       <p className="kicker section-gap">{labels.review}</p>
       <p className="review">{review}</p>
-      <p className="kicker section-gap">{labels.inputSongs}</p>
-      <p className="review">{songs.map((song) => `${song.title} — ${song.artist}`).join("  ·  ")}</p>
-      <p className="kicker section-gap">{labels.gems}</p>
-      <p className="lede">{labels.gemsHint}</p>
-      <GemList gems={result.hidden_gems} lang={lang} labels={labels} previews={previews} player={player} />
+      <section className="side-block side-a">
+        <p className="kicker">{labels.sideAYourTracks}</p>
+        <GemList
+          gems={songsAsPreviewTracks(songs)}
+          lang={lang}
+          labels={labels}
+          previews={previews}
+          player={player}
+          startIndex={1}
+          showWhy={false}
+        />
+      </section>
+      <section className="side-block side-b">
+        <p className="kicker">{labels.sideBClerkPicks}</p>
+        <p className="lede">{labels.sideBClerkHint}</p>
+        <GemList
+          gems={result.hidden_gems}
+          lang={lang}
+          labels={labels}
+          previews={previews}
+          player={player}
+          startIndex={4}
+        />
+      </section>
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -1232,6 +1494,10 @@ function SplitResultPanel({
   exporting,
   previews,
   player,
+  coverImage,
+  onDraft,
+  onCover,
+  onReset,
   onDownload,
   onShare,
   onOwnSideA,
@@ -1247,6 +1513,10 @@ function SplitResultPanel({
   exporting: boolean;
   previews: Record<string, PreviewResponse | "loading">;
   player: ReturnType<typeof usePlayer>;
+  coverImage: string | null;
+  onDraft: (draft: SleeveDraft) => void;
+  onCover: (cover: { displayUrl: string; thumbUrl: string } | null) => void;
+  onReset: () => void;
   onDownload: () => void;
   onShare: () => void;
   onOwnSideA: () => void;
@@ -1271,37 +1541,68 @@ function SplitResultPanel({
           </span>
         ))}
       </div>
+      <CustomizeSleeve
+        lang={lang}
+        labels={labels}
+        kind="split"
+        songs={songsA}
+        genreTags={splitGenreTags(result, lang)}
+        draft={{
+          albumTitle: result.album_title,
+          albumTitleZh: result.album_title_zh || result.album_title,
+          personaTitle: result.relation_title,
+          personaTitleZh: result.relation_title_zh,
+          accent: result.accent_color,
+        }}
+        coverImage={coverImage}
+        onDraft={onDraft}
+        onCover={onCover}
+        onReset={onReset}
+      />
       <div className="split-tracks">
-        <section>
+        <section className="side-block side-a">
           <p className="kicker">
-            {labels.sideA} · {nameA}
+            {labels.splitSideATracks} · {nameA}
           </p>
-          <ol>
-            {songsA.map((song) => (
-              <li key={`a-${song.title}-${song.artist}`}>
-                {song.title} — {song.artist}
-              </li>
-            ))}
-          </ol>
+          <GemList
+            gems={songsAsPreviewTracks(songsA)}
+            lang={lang}
+            labels={labels}
+            previews={previews}
+            player={player}
+            startIndex={1}
+            showWhy={false}
+          />
         </section>
-        <section>
+        <section className="side-block side-b">
           <p className="kicker">
-            {labels.sideB} · {nameB}
+            {labels.splitSideBTracks} · {nameB}
           </p>
-          <ol>
-            {songsB.map((song) => (
-              <li key={`b-${song.title}-${song.artist}`}>
-                {song.title} — {song.artist}
-              </li>
-            ))}
-          </ol>
+          <GemList
+            gems={songsAsPreviewTracks(songsB)}
+            lang={lang}
+            labels={labels}
+            previews={previews}
+            player={player}
+            startIndex={4}
+            showWhy={false}
+          />
         </section>
       </div>
       <p className="kicker section-gap">{labels.jointReview}</p>
       <p className="review">{splitReviewText(result, lang)}</p>
-      <p className="kicker section-gap">{labels.sharedGems}</p>
-      <p className="lede">{labels.sharedGemsHint}</p>
-      <GemList gems={result.shared_gems} lang={lang} labels={labels} previews={previews} player={player} />
+      <section className="side-block hidden-track">
+        <p className="kicker">{labels.sharedHiddenBsides}</p>
+        <p className="lede">{labels.sharedHiddenHint}</p>
+        <GemList
+          gems={result.shared_gems}
+          lang={lang}
+          labels={labels}
+          previews={previews}
+          player={player}
+          startIndex={7}
+        />
+      </section>
       {error ? (
         <p className="error" role="alert">
           {error}

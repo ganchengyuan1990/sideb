@@ -1,5 +1,6 @@
 import {
   ACCENT_COLORS,
+  isPressAccent,
   type AccentColor,
   type HiddenGem,
 } from "../shared/press";
@@ -102,7 +103,7 @@ function wordCount(text: string): number {
 }
 
 function isAccent(value: string): value is AccentColor {
-  return (ACCENT_COLORS as readonly string[]).includes(value);
+  return isPressAccent(value);
 }
 
 function clip(text: string, max: number): string {
@@ -249,10 +250,10 @@ function systemPrompt(tone: SplitRequest["tone"]): string {
     "- Do NOT include listener nicknames or personal names in review_en, review_zh, hook_en, or hook_zh.",
     "- hook_en: one sharp pull quote, at most 90 characters.",
     "- hook_zh: one sharp Chinese pull quote, at most 32 characters.",
-    "- shared_gems: 1 or 2 REAL deeper cuts that bridge BOTH tastes. Each title MUST be accurately attributed to the artist who actually recorded it. Never invent a title, never swap artists.",
+    "- shared_gems: 1 or 2 REAL deeper cuts etched as hidden tracks in the run-out groove. Each title MUST be accurately attributed to the artist who actually recorded it. Never invent a title, never swap artists.",
     "- Shared gems must not repeat any of the six input songs, and should not be the artist's top-3 most famous mainstream hits.",
     "- If you are not certain a track exists with that exact title and artist, pick a different real track you know exists.",
-    "- Each gem needs why_en (one sentence tying both sides) and why_zh (short Chinese reason).",
+    "- Each gem needs why_en and why_zh that explicitly bridge one specific Side A song or mood with one specific Side B song or mood. Name or clearly nod to both source tracks. Do not write a generic 'fits both tastes' line.",
   ].join("\n");
 }
 
