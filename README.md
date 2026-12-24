@@ -71,6 +71,7 @@ npm run deploy
 - `assets.directory` serves `./dist/`
 - `assets.run_worker_first` sends `/api/*` to the Worker
 - `POST /api/press` calls OpenAI, caches by normalized songs + tone, and rate-limits per IP
+- `previews` declares a separate rate-limit namespace so Workers Builds can publish branch Previews without sharing production counters
 
 ## API
 
